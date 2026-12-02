@@ -121,12 +121,23 @@ enum class TransactionCategory(
     OUTROS("Outros", "category", 0xFF64748B, defaultNature = ExpenseNature.VARIABLE);
 
     companion object {
+        private val diacriticsRegex = Regex("\\p{InCombiningDiacriticalMarks}+")
+
+        private fun normalize(value: String): String {
+            val decomposed = java.text.Normalizer.normalize(value.trim().lowercase(), java.text.Normalizer.Form.NFD)
+            return diacriticsRegex.replace(decomposed, "")
+        }
+
         fun fromLabelOrName(value: String): TransactionCategory {
-            val normalized = value.trim().lowercase()
-            return entries.firstOrNull {
-                it.name.lowercase() == normalized ||
-                    it.label.lowercase() == normalized ||
-                    it.label.lowercase().startsWith(normalized.take(6))
+            val normalized = normalize(value)
+            if (normalized.isBlank()) return OUTROS
+            return entries.firstOrNull { cat ->
+                val catName = normalize(cat.name)
+                val catLabel = normalize(cat.label)
+                catName == normalized ||
+                    catLabel == normalized ||
+                    (normalized.length >= 4 && catLabel.startsWith(normalized.take(6))) ||
+                    (normalized.length >= 4 && catName.startsWith(normalized.take(6)))
             } ?: OUTROS
         }
     }

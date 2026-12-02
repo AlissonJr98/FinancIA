@@ -64,6 +64,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.financia.app.core.util.SmartEntryParser
 import com.financia.app.data.model.AiExtractedTransaction
 import com.financia.app.data.model.BankAccountOption
 import com.financia.app.data.model.ExpenseNature
@@ -119,6 +120,8 @@ fun SmartEntryScreen(
     var customInstallmentText by remember { mutableStateOf("1") }
     var isCustomInstallment by remember { mutableStateOf(false) }
     var wasPopulatedByAi by remember { mutableStateOf(false) }
+    var userManuallyPickedCategory by remember { mutableStateOf(false) }
+    var isCategoryAutoDetected by remember { mutableStateOf(false) }
 
     val categoryOptions = remember(customCategories) {
         (TransactionCategory.entries.map { it.label } + customCategories).distinct()
@@ -150,12 +153,28 @@ fun SmartEntryScreen(
     LaunchedEffect(pendingAiDraft) {
         if (pendingAiDraft != null) {
             title = pendingAiDraft.title
-            amountText = if (pendingAiDraft.amount > 0) pendingAiDraft.amount.toString() else ""
+            amountText = if (pendingAiDraft.amount > 0) {
+                if (pendingAiDraft.amount % 1.0 == 0.0) {
+                    pendingAiDraft.amount.toInt().toString()
+                } else {
+                    String.format(Locale.US, "%.2f", pendingAiDraft.amount)
+                }
+            } else {
+                ""
+            }
             isIncome = pendingAiDraft.type.equals("INCOME", ignoreCase = true)
-            selectedCategory = pendingAiDraft.category
+            val resolvedCategory = categoryOptions.firstOrNull {
+                it.equals(pendingAiDraft.category, ignoreCase = true)
+            } ?: TransactionCategory.fromLabelOrName(pendingAiDraft.category).label
+            selectedCategory = resolvedCategory
+            userManuallyPickedCategory = false
+            isCategoryAutoDetected = true
             selectedPayment = pendingAiDraft.paymentMethod
             if (pendingAiDraft.accountName.isNotBlank()) {
-                selectedAccount = pendingAiDraft.accountName
+                val resolvedAccount = bankAccountOptions.firstOrNull {
+                    it.equals(pendingAiDraft.accountName, ignoreCase = true)
+                } ?: pendingAiDraft.accountName
+                selectedAccount = resolvedAccount
             }
             notes = pendingAiDraft.notes
             selectedNature = runCatching {
@@ -383,9 +402,20 @@ fun SmartEntryScreen(
 
                 FinancIATextField(
                     value = title,
-                    onValueChange = { title = it },
-                    label = "Descrição do Lançamento",
-                    placeholder = "Ex: Conta de Água, Financiamento, Supermercado",
+                    onValueChange = { newTitle ->
+                        title = newTitle
+                        if (!userManuallyPickedCategory && newTitle.trim().length >= 3) {
+                            val detected = SmartEntryParser.detectCategory(newTitle)
+                            if (detected != TransactionCategory.OUTROS) {
+                                selectedCategory = detected.label
+                                selectedNature = detected.defaultNature
+                                isCategoryAutoDetected = true
+                                if (detected.isIncomeDefault) isIncome = true
+                            }
+                        }
+                    },
+                    label = "Produto / Descrição do Lançamento",
+                    placeholder = "Ex: Fone de ouvido, Almoço, Conta de Água",
                     leadingIcon = Icons.Default.Description,
                     trailingContent = if (title.length >= 3) {
                         {
@@ -394,6 +424,8 @@ fun SmartEntryScreen(
                                     onAutoCategorize(title) { suggested ->
                                         selectedCategory = suggested.label
                                         selectedNature = suggested.defaultNature
+                                        userManuallyPickedCategory = false
+                                        isCategoryAutoDetected = true
                                         if (suggested.isIncomeDefault) isIncome = true
                                     }
                                 }
@@ -504,11 +536,13 @@ fun SmartEntryScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     FinancIADropdownField(
-                        label = "Categoria",
+                        label = if (isCategoryAutoDetected) "Categoria (Auto ✨)" else "Categoria",
                         selectedValue = selectedCategory,
                         options = categoryOptions,
                         onOptionSelected = { chosen ->
                             selectedCategory = chosen
+                            userManuallyPickedCategory = true
+                            isCategoryAutoDetected = false
                             val catEnum = TransactionCategory.fromLabelOrName(chosen)
                             selectedNature = catEnum.defaultNature
                         },

@@ -516,9 +516,6 @@ fun FinancIAAppRoot(
                         onAskAiCanIBuy = { prompt ->
                             currentTab = MainTab.ADVISOR
                             viewModel.sendAdvisorMessage(prompt)
-                        },
-                        onImportStatement = { uri, accName, onDone ->
-                            viewModel.importBankStatementFile(context, uri, accName, onDone)
                         }
                     )
                 }
@@ -582,6 +579,10 @@ fun FinancIAAppRoot(
                     ProfileAndSharingScreen(
                         profileConfig = profileConfig,
                         monthTransactions = monthTransactions,
+                        fixedBills = fixedBills,
+                        loans = loans,
+                        selectedMonth = uiState.selectedMonth,
+                        selectedYear = uiState.selectedYear,
                         achievements = achievements,
                         isViewingSharedSpace = uiState.isViewingSharedCoupleSpace,
                         isPrivacyMode = uiState.isPrivacyMode,
@@ -595,6 +596,9 @@ fun FinancIAAppRoot(
                         onToggleBiometric = toggleBiometricAction,
                         onCycleThemeMode = viewModel::cycleThemeMode,
                         onSetThemeMode = viewModel::setThemeMode,
+                        onImportStatement = { uri, accName, onDone ->
+                            viewModel.importBankStatementFile(context, uri, accName, onDone)
+                        },
                         onRunCoupleAiMeeting = {
                             currentTab = MainTab.ADVISOR
                             viewModel.sendAdvisorMessage(

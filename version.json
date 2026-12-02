@@ -1,7 +1,7 @@
 {
-  "versionCode": 13,
-  "versionName": "1.9.2",
-  "title": "FinancIA v1.9.2 — Memória de Sessão (Casal/Pessoal e Aba), Botão Posso Comprar Corrigido e Tipografia Padrão",
-  "notes": "• Memória do Modo e Aba Ativa: o app agora reabre exatamente no modo (Pessoal ou Casal) e na última aba em que você saiu, sem forçar o Modo Casal\n• Botão 'Posso Comprar?' sem Quebra de Texto: movido para a barra de ações rápidas com destaque visual ao lado de PDF, CSV e Extrato\n• Seletor de Mês/Ano em Largura Total: navegação de períodos mais limpa e sem cortes no nome do mês\n• Tipografia Unificada Fintech: escala padrão de fontes em todo o app com números tabulares alinhados e contraste aprimorado nos temas Ultravioleta e Gold Black\n• Barra Inferior e Cabeçalho Padronizados: títulos e abas protegidos contra quebra de linha em qualquer tamanho de tela",
-  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v1.9.2/FinancIA.apk"
+  "versionCode": 14,
+  "versionName": "1.9.3",
+  "title": "FinancIA v1.9.3 — Lançar IA Inteligente (Produto & Categoria Automáticos) e Início Mais Limpo",
+  "notes": "• Extração Limpa de Produto no Lançar IA: filtra automaticamente verbos da fala, valores, bancos e meios de pagamento para deixar apenas o nome limpo do produto/serviço\n• Categoria Automática em Tempo Real: tanto na fala com IA quanto ao digitar a descrição, a categoria é detectada automaticamente (mantendo livre a opção de alterar manualmente)\n• Normalização de Acentos nas Categorias: correção para nunca cair em 'Outros' quando uma categoria vier sem acento\n• Aba Início Mais Limpa: removido o Calendário de Vencimentos duplicado e recolhido o calendário mensal por padrão (expansível com 1 toque)\n• Relatórios & Extratos nas Configurações: botões de Exportar PDF, Exportar CSV e Importar Extrato (CSV/OFX) movidos para a aba Perfil/Configurações",
+  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v1.9.3/FinancIA.apk"
 }

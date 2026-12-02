@@ -934,11 +934,16 @@ class FinancIAViewModel @Inject constructor(
             val extracted = result.getOrElse {
                 aiRepository.fallbackHeuristicParse(text)
             }
+            val amountSummary = if (extracted.amount > 0.0) {
+                " • R$ ${String.format(Locale("pt", "BR"), "%.2f", extracted.amount)}"
+            } else {
+                ""
+            }
             _uiState.update {
                 it.copy(
                     isProcessingAi = false,
                     pendingAiDraft = extracted,
-                    aiStatusMessage = "Campos preenchidos pela IA! Revise e confirme."
+                    aiStatusMessage = "✨ Extraído: \"${extracted.title}\"$amountSummary • ${extracted.category} (pode editar abaixo)"
                 )
             }
         }

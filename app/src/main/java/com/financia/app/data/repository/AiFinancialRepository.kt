@@ -1,8 +1,10 @@
 package com.financia.app.data.repository
 
 import android.graphics.Bitmap
+import com.financia.app.core.util.SmartEntryParser
 import com.financia.app.data.model.AiChatActionResponse
 import com.financia.app.data.model.AiExtractedTransaction
+import com.financia.app.data.model.BankAccountOption
 import com.financia.app.data.model.ExpenseNature
 import com.financia.app.data.model.FinancialTransaction
 import com.financia.app.data.model.FixedBillTemplate
@@ -33,22 +35,33 @@ class AiFinancialRepository @Inject constructor(
 
     private val availableCategories = TransactionCategory.entries.joinToString(", ") { it.label }
 
+    private val availableAccounts = BankAccountOption.entries.joinToString(", ") { it.label }
+
     private val extractionSystemPrompt = """
         Você é o motor de inteligência financeira do aplicativo FinancIA.
         Sua tarefa é extrair informações estruturadas de uma transação financeira descrita pelo usuário (por texto, voz, imagem de comprovante ou notificação bancária).
         Responda APENAS com um objeto JSON válido (sem blocos markdown ```json) com exatamente estas chaves:
         {
-          "title": "Nome curto e claro do gasto ou receita (ex: Supermercado Extra, Conta de Água, Parcela Financiamento Moto)",
+          "title": "SOMENTE o nome curto e limpo do produto, item ou serviço comprado (1 a 4 palavras). Exemplos: 'Fone de ouvido', 'Almoço', 'Camisa', 'Café e pão de queijo', 'Conta de Água'",
           "amount": 45.90,
           "type": "EXPENSE" ou "INCOME",
           "category": "Uma das categorias permitidas: $availableCategories",
           "paymentMethod": "Pix, Cartão de Crédito, Cartão de Débito, Dinheiro ou Boleto",
-          "notes": "Resumo ou observação adicional extraída",
+          "accountName": "Uma das contas se mencionada ($availableAccounts) ou string vazia se não informada",
+          "notes": "Loja, estabelecimento ou contexto adicional se mencionado (ex: 'Loja: Renner')",
           "isRecurring": false,
           "installmentCount": 1,
           "expenseNature": "FIXED", "VARIABLE" ou "DEBT"
         }
-        Regras:
+        Regras OBRIGATÓRIAS para o campo "title":
+        - Extraia APENAS o nome do produto/serviço/conta. NUNCA copie a frase inteira falada pelo usuário!
+        - NUNCA inclua em "title": verbos da fala ("comprei", "gastei", "paguei", "recebi"), valores ("R$", "reais"), forma de pagamento ("no Pix", "no cartão"), nome do banco ("no Nubank") ou palavras temporais ("hoje", "ontem").
+        - Exemplos corretos:
+          * Entrada: "Eu comprei um fone de ouvido por 120 reais no cartão do Nubank" -> "title": "Fone de ouvido", "amount": 120.0, "category": "Compras", "paymentMethod": "Cartão de Crédito", "accountName": "Nubank"
+          * Entrada: "Gastei 32 reais no almoço hoje no Pix" -> "title": "Almoço", "amount": 32.0, "category": "Alimentação", "paymentMethod": "Pix"
+          * Entrada: "Comprei dipirona na farmácia por 15 reais" -> "title": "Dipirona", "amount": 15.0, "category": "Saúde", "notes": "Farmácia"
+        Regras de classificação:
+        - Sempre classifique "category" automaticamente na categoria mais precisa do produto/serviço; evite "Outros" sempre que uma categoria específica se aplicar.
         - Se for conta fixa mensal (Água, Luz, Energia, Internet, Aluguel, Condomínio, Gás, Assinatura), use expenseNature = "FIXED".
         - Se for empréstimo, financiamento (carro, moto, casa), renegociação de cartão ou parcelamento de fatura, use expenseNature = "DEBT" e a categoria correspondente ("Empréstimos & Financiamentos" ou "Renegociação / Cartão").
         - Para gastos do dia a dia (Mercado, Uber, Lazer, Compras), use expenseNature = "VARIABLE".
@@ -264,17 +277,31 @@ class AiFinancialRepository @Inject constructor(
             .trim()
         return runCatching {
             val parsed = json.decodeFromString<AiExtractedTransaction>(cleaned)
-            val catEnum = TransactionCategory.fromLabelOrName(parsed.category)
             val normalizedType = if (parsed.type.uppercase() == "INCOME") "INCOME" else "EXPENSE"
+            val isIncome = normalizedType == "INCOME"
+            val cleanTitle = SmartEntryParser.cleanAiTitle(parsed.title, fallbackInput, isIncome)
+            var catEnum = TransactionCategory.fromLabelOrName(parsed.category)
+            if (catEnum == TransactionCategory.OUTROS) {
+                val heuristicCat = SmartEntryParser.detectCategory("$cleanTitle $fallbackInput")
+                if (heuristicCat != TransactionCategory.OUTROS) {
+                    catEnum = heuristicCat
+                }
+            }
             val nature = when (parsed.expenseNature.uppercase()) {
                 "FIXED" -> ExpenseNature.FIXED.name
                 "DEBT" -> ExpenseNature.DEBT.name
                 else -> catEnum.defaultNature.name
             }
+            val resolvedAccount = parsed.accountName.takeIf { it.isNotBlank() }
+                ?.let { BankAccountOption.fromLabel(it).takeIf { opt -> opt != BankAccountOption.OUTRA }?.label ?: it }
+                ?: SmartEntryParser.detectBankAccount(fallbackInput)
+                ?: ""
+
             parsed.copy(
-                title = parsed.title.ifBlank { fallbackInput.take(40) },
+                title = cleanTitle,
                 category = catEnum.label,
                 type = normalizedType,
+                accountName = resolvedAccount,
                 installmentCount = parsed.installmentCount.coerceIn(1, 360),
                 expenseNature = nature
             )
@@ -284,89 +311,6 @@ class AiFinancialRepository @Inject constructor(
     }
 
     fun fallbackHeuristicParse(input: String): AiExtractedTransaction {
-        val lower = input.lowercase()
-        val installmentRegex = Regex("""(\d{1,3})\s*(?:x|vezes|parcelas)""", RegexOption.IGNORE_CASE)
-        val installmentMatch = installmentRegex.find(input)
-        val installmentCount = installmentMatch?.groupValues?.getOrNull(1)?.toIntOrNull()?.coerceIn(1, 360) ?: 1
-
-        val textWithoutInstallments = if (installmentMatch != null) {
-            input.removeRange(installmentMatch.range)
-        } else input
-
-        val numberRegex = Regex("""(\d+(?:[.,]\d{1,2})?)""")
-        val matchedAmount = numberRegex.findAll(textWithoutInstallments)
-            .mapNotNull { it.value.replace(",", ".").toDoubleOrNull() }
-            .maxOrNull() ?: 0.0
-
-        val isIncome = listOf("recebi", "ganhei", "salário", "salario", "renda", "freela", "dividendo", "pix recebido", "transferência recebida")
-            .any { lower.contains(it) }
-
-        val isDebt = listOf("empréstimo", "emprestimo", "financiamento", "consignado", "renegociação", "renegociacao", "acordo", "parcelamento de fatura")
-            .any { lower.contains(it) }
-
-        val isFixedBill = listOf("água", "agua", "luz", "energia", "internet", "aluguel", "condomínio", "condominio", "gás", "gas", "iptu", "fixo", "mensal")
-            .any { lower.contains(it) }
-
-        val category = when {
-            listOf("renegociação", "renegociacao", "acordo", "fatura").any { lower.contains(it) } ->
-                TransactionCategory.RENEGOCIACAO.label
-            listOf("empréstimo", "emprestimo", "financiamento", "consignado", "prestação", "prestacao").any { lower.contains(it) } ->
-                TransactionCategory.EMPRESTIMOS.label
-            listOf("água", "agua", "luz", "energia", "internet", "aluguel", "condomínio", "condominio", "gás", "iptu").any { lower.contains(it) } ->
-                TransactionCategory.MORADIA.label
-            listOf("mercado", "ifood", "restaurante", "lanche", "padaria", "almoço", "jantar", "café", "supermercado", "burger", "pizza").any { lower.contains(it) } ->
-                TransactionCategory.ALIMENTACAO.label
-            listOf("uber", "99", "gasolina", "combustível", "ônibus", "metrô", "estacionamento", "posto", "pedágio").any { lower.contains(it) } ->
-                TransactionCategory.TRANSPORTE.label
-            listOf("farmácia", "médico", "consulta", "exame", "academia", "remédio", "drogaria").any { lower.contains(it) } ->
-                TransactionCategory.SAUDE.label
-            listOf("netflix", "spotify", "assinatura", "prime", "youtube", "icloud", "hbo").any { lower.contains(it) } ->
-                TransactionCategory.ASSINATURAS.label
-            listOf("cinema", "bar", "viagem", "show", "jogo", "festa").any { lower.contains(it) } ->
-                TransactionCategory.LAZER.label
-            listOf("curso", "livro", "faculdade", "escola", "udemy").any { lower.contains(it) } ->
-                TransactionCategory.EDUCACAO.label
-            listOf("roupa", "shopping", "mercado livre", "shopee", "amazon", "magazine").any { lower.contains(it) } ->
-                TransactionCategory.COMPRAS.label
-            listOf("salário", "salario", "pagamento", "holerite").any { lower.contains(it) } ->
-                TransactionCategory.SALARIO.label
-            listOf("investimento", "cdb", "tesouro", "ação", "fii", "dividendo").any { lower.contains(it) } ->
-                TransactionCategory.INVESTIMENTOS.label
-            else -> TransactionCategory.OUTROS.label
-        }
-
-        val expenseNature = when {
-            isDebt -> ExpenseNature.DEBT.name
-            isFixedBill -> ExpenseNature.FIXED.name
-            else -> ExpenseNature.VARIABLE.name
-        }
-
-        val paymentMethod = when {
-            installmentCount > 1 && !isDebt || lower.contains("crédito") || lower.contains("credito") || lower.contains("cartão") -> "Cartão de Crédito"
-            isDebt || isFixedBill || lower.contains("boleto") -> "Boleto"
-            lower.contains("débito") || lower.contains("debito") -> "Cartão de Débito"
-            lower.contains("dinheiro") -> "Dinheiro"
-            else -> "Pix"
-        }
-
-        val cleanedTitle = textWithoutInstallments
-            .replace(Regex("""(?i)\b(gastei|paguei|comprei|recebi|ganhei|registra|anota|no|na|de|em|por|reais|r\$|pix|cartão|cartao|crédito|credito|débito|debito)\b"""), " ")
-            .replace(numberRegex, " ")
-            .trim()
-            .replace(Regex("""\s+"""), " ")
-            .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
-            .ifBlank { if (isIncome) "Receita" else "Despesa" }
-
-        return AiExtractedTransaction(
-            title = cleanedTitle,
-            amount = matchedAmount,
-            type = if (isIncome) "INCOME" else "EXPENSE",
-            category = category,
-            paymentMethod = paymentMethod,
-            notes = "Extraído de: \"$input\"",
-            isRecurring = isFixedBill,
-            installmentCount = installmentCount,
-            expenseNature = expenseNature
-        )
+        return SmartEntryParser.parseHeuristic(input)
     }
 }

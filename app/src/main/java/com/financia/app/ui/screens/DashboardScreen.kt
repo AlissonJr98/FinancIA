@@ -178,8 +178,7 @@ fun DashboardScreen(
     onOpenSmartAdd: () -> Unit,
     onOpenFixedAndDebts: () -> Unit,
     onConvertCardInvoiceToRenegotiation: (LoanContract) -> Unit,
-    onAskAiCanIBuy: (String) -> Unit,
-    onImportStatement: (Uri, String, (Int) -> Unit) -> Unit
+    onAskAiCanIBuy: (String) -> Unit
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -210,13 +209,11 @@ fun DashboardScreen(
     var showCategoryBudgetDialog by remember { mutableStateOf(false) }
     var showRenegotiateCardDialog by remember { mutableStateOf(false) }
     var showCanIBuyDialog by remember { mutableStateOf(false) }
-    var showImportStatementDialog by remember { mutableStateOf(false) }
     var showAddCardDialog by remember { mutableStateOf(false) }
     var cardToPayDialog by remember { mutableStateOf<CreditCardItem?>(null) }
     var goalToDepositDialog by remember { mutableStateOf<SavingsGoal?>(null) }
     var selectedCalendarDay by remember { mutableStateOf<Int?>(null) }
-    var isCalendarExpanded by remember { mutableStateOf(true) }
-    var importAccountName by remember { mutableStateOf(BankAccountOption.NUBANK.label) }
+    var isCalendarExpanded by remember { mutableStateOf(false) }
     var editingTransaction by remember { mutableStateOf<FinancialTransaction?>(null) }
     var selectedNatureFilter by remember { mutableStateOf("Todos os Tipos") }
     var selectedAccountFilter by remember { mutableStateOf("Todas as Contas") }
@@ -232,20 +229,6 @@ fun DashboardScreen(
                 Triple(accName, inc, exp)
             }
             .sortedByDescending { it.second + it.third }
-    }
-
-    val statementFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            onImportStatement(uri, importAccountName) { count ->
-                Toast.makeText(
-                    context,
-                    "Importados $count lançamentos do extrato para $importAccountName!",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-        }
     }
 
     val categoryDropdownOptions = remember {
@@ -372,43 +355,6 @@ fun DashboardScreen(
             "Ordem Alfabética (A-Z)" -> filtered.sortedBy { it.title.lowercase() }
             else -> filtered.sortedByDescending { it.dateTimestamp }
         }
-    }
-
-    // Modal de Importar Extrato Bancário (CSV / OFX)
-    if (showImportStatementDialog) {
-        AlertDialog(
-            onDismissRequest = { showImportStatementDialog = false },
-            title = { Text("Importar Extrato Bancário (CSV / OFX)") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Selecione a Conta/Banco de origem e escolha o arquivo .CSV ou .OFX exportado pelo app do seu banco. O FinancIA categorizará todos os lançamentos automaticamente!",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    FinancIADropdownField(
-                        label = "Conta / Banco do Extrato",
-                        selectedValue = importAccountName,
-                        options = BankAccountOption.entries.map { it.label },
-                        onOptionSelected = { importAccountName = it }
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showImportStatementDialog = false
-                        statementFileLauncher.launch(arrayOf("*/*"))
-                    }
-                ) {
-                    Text("Escolher Arquivo CSV / OFX")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showImportStatementDialog = false }) {
-                    Text("Cancelar")
-                }
-            }
-        )
     }
 
     // Modal: Novo Cartão de Crédito Virtual
@@ -1282,9 +1228,9 @@ fun DashboardScreen(
             }
         }
 
-        // 2. Seletor de Mês/Ano Split + Barra de Ações Rápidas (Sem quebra de texto)
+        // 2. Seletor de Mês/Ano Split + Simulador "Posso Comprar?" (PDF/CSV/Extrato movidos para Configurações)
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FinancIAPeriodSplitSelector(
                     periodLabel = currentMonthLabel,
                     onPrevious = onPreviousMonth,
@@ -1293,10 +1239,8 @@ fun DashboardScreen(
                 )
 
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Start,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     AssistChip(
@@ -1322,79 +1266,6 @@ fun DashboardScreen(
                                 text = "Posso Comprar?",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    )
-
-                    AssistChip(
-                        onClick = {
-                            PdfReportExporter.exportAndSharePdf(
-                                context = context,
-                                periodLabel = currentMonthLabel,
-                                transactions = transactions,
-                                fixedBills = fixedBills,
-                                loans = loans
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.PictureAsPdf,
-                                contentDescription = null,
-                                tint = ExpenseRed,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = "PDF",
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    )
-
-                    AssistChip(
-                        onClick = {
-                            CsvReportExporter.exportAndShareCsv(
-                                context = context,
-                                transactions = transactions,
-                                periodLabel = currentMonthLabel
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.FileDownload,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = "CSV",
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    )
-
-                    AssistChip(
-                        onClick = { showImportStatementDialog = true },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.FileUpload,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = "Extrato",
-                                style = MaterialTheme.typography.labelMedium,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -2146,93 +2017,6 @@ fun DashboardScreen(
                                         imageVector = Icons.Default.DeleteOutline,
                                         contentDescription = "Remover desejo",
                                         modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 4. Calendário Visual de Vencimentos do Mês ("Mapa de Calor" de Contas Fixas e Parcelas)
-        if (fixedBills.isNotEmpty() || loans.isNotEmpty()) {
-            item {
-                Card(
-                    onClick = onOpenFixedAndDebts,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.CalendarMonth,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Calendário de Vencimentos (Fixas & Parcelas)",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-
-                        // Lista horizontal dos dias que possuem vencimento ou linha dos 31 dias
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            val dueItems = buildList {
-                                fixedBills.forEach { bill ->
-                                    add(Triple(bill.dueDay, bill.name, bill.isPaidInMonth(monthKey)))
-                                }
-                                loans.filter { it.remainingInstallments > 0 }.forEach { loan ->
-                                    add(Triple(loan.dueDay, loan.title, loan.isPaidInMonth(monthKey)))
-                                }
-                            }.sortedBy { it.first }
-
-                            dueItems.forEach { (day, label, isPaid) ->
-                                val statusColor = when {
-                                    isPaid -> IncomeGreen
-                                    todayDay > day -> ExpenseRed
-                                    (day - todayDay) in 0..3 -> WarningAmber
-                                    else -> MaterialTheme.colorScheme.primary
-                                }
-                                Column(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(statusColor.copy(alpha = 0.12f))
-                                        .border(1.dp, statusColor.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        text = "Dia $day",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = statusColor
-                                    )
-                                    Text(
-                                        text = label.take(12),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1
                                     )
                                 }
                             }

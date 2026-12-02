@@ -1,7 +1,10 @@
 package com.financia.app.ui.screens
 
 import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
@@ -33,15 +36,20 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -69,12 +77,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.financia.app.core.export.CsvReportExporter
+import com.financia.app.core.export.PdfReportExporter
 import com.financia.app.core.notifications.BankNotificationService
 import com.financia.app.data.model.AchievementBadge
 import com.financia.app.data.model.AppCurrency
 import com.financia.app.data.model.AppLanguage
+import com.financia.app.data.model.BankAccountOption
 import com.financia.app.data.model.CoupleSplitMode
 import com.financia.app.data.model.FinancialTransaction
+import com.financia.app.data.model.FixedBillTemplate
+import com.financia.app.data.model.LoanContract
 import com.financia.app.data.model.UserProfileConfig
 import com.financia.app.ui.components.FinancIADropdownField
 import com.financia.app.ui.components.FinancIAPrimaryButton
@@ -87,7 +100,9 @@ import com.financia.app.core.util.SecureCodeGenerator
 import com.financia.app.ui.theme.EmeraldDark
 import com.financia.app.ui.theme.EmeraldPrimary
 import com.financia.app.ui.theme.IncomeGreen
+import java.text.DateFormatSymbols
 import java.text.NumberFormat
+import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
 
@@ -96,6 +111,10 @@ import kotlin.math.abs
 fun ProfileAndSharingScreen(
     profileConfig: UserProfileConfig,
     monthTransactions: List<FinancialTransaction>,
+    fixedBills: List<FixedBillTemplate> = emptyList(),
+    loans: List<LoanContract> = emptyList(),
+    selectedMonth: Int = Calendar.getInstance().get(Calendar.MONTH),
+    selectedYear: Int = Calendar.getInstance().get(Calendar.YEAR),
     achievements: List<AchievementBadge>,
     isViewingSharedSpace: Boolean,
     isPrivacyMode: Boolean,
@@ -109,6 +128,7 @@ fun ProfileAndSharingScreen(
     onToggleBiometric: () -> Unit,
     onCycleThemeMode: () -> Unit,
     onSetThemeMode: (AppThemeMode) -> Unit = {},
+    onImportStatement: (Uri, String, (Int) -> Unit) -> Unit = { _, _, _ -> },
     onRunCoupleAiMeeting: () -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -118,6 +138,63 @@ fun ProfileAndSharingScreen(
     }
     val currencyFormatter = remember(currency) {
         NumberFormat.getCurrencyInstance(currency.locale)
+    }
+    val currentMonthLabel = remember(selectedMonth, selectedYear) {
+        val monthName = DateFormatSymbols(Locale("pt", "BR")).months.getOrNull(selectedMonth)
+            ?.replaceFirstChar { it.titlecase(Locale("pt", "BR")) } ?: ""
+        "$monthName $selectedYear"
+    }
+
+    var showImportStatementDialog by remember { mutableStateOf(false) }
+    var importAccountName by remember { mutableStateOf(BankAccountOption.NUBANK.label) }
+    val statementFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            onImportStatement(uri, importAccountName) { count ->
+                Toast.makeText(
+                    context,
+                    "Importados $count lançamentos do extrato para $importAccountName!",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    if (showImportStatementDialog) {
+        AlertDialog(
+            onDismissRequest = { showImportStatementDialog = false },
+            title = { Text("Importar Extrato Bancário (CSV / OFX)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Selecione a Conta/Banco de origem e escolha o arquivo .CSV ou .OFX exportado pelo app do seu banco. O FinancIA categorizará todos os lançamentos automaticamente!",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    FinancIADropdownField(
+                        label = "Conta / Banco do Extrato",
+                        selectedValue = importAccountName,
+                        options = (BankAccountOption.entries.map { it.label } + profileConfig.customAccounts).distinct(),
+                        onOptionSelected = { importAccountName = it }
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showImportStatementDialog = false
+                        statementFileLauncher.launch(arrayOf("*/*"))
+                    }
+                ) {
+                    Text("Escolher Arquivo CSV / OFX")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImportStatementDialog = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
     }
 
     var displayName by remember(profileConfig.displayName) { mutableStateOf(profileConfig.displayName) }
@@ -887,6 +964,77 @@ fun ProfileAndSharingScreen(
         // =========================================================================
         // 6. CENTRAL DE CONTROLES RÁPIDOS (SEGURANÇA, TEMA, PRIVACIDADE & BANCOS)
         // =========================================================================
+        // =========================================================================
+        // 5.5 RELATÓRIOS (PDF / CSV) & IMPORTAÇÃO DE EXTRATO BANCÁRIO
+        // =========================================================================
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Relatórios & Extratos Bancários",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Text(
+                        text = "Exporte o período atual ($currentMonthLabel) em PDF ou planilha CSV, ou importe extratos do seu banco (.CSV / .OFX).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FinancIASecondaryButton(
+                            text = "Exportar PDF",
+                            icon = Icons.Default.PictureAsPdf,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                PdfReportExporter.exportAndSharePdf(
+                                    context = context,
+                                    periodLabel = currentMonthLabel,
+                                    transactions = monthTransactions,
+                                    fixedBills = fixedBills,
+                                    loans = loans
+                                )
+                            }
+                        )
+
+                        FinancIASecondaryButton(
+                            text = "Exportar CSV",
+                            icon = Icons.Default.FileDownload,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                CsvReportExporter.exportAndShareCsv(
+                                    context = context,
+                                    transactions = monthTransactions,
+                                    periodLabel = currentMonthLabel
+                                )
+                            }
+                        )
+                    }
+
+                    FinancIAPrimaryButton(
+                        text = "Importar Extrato (CSV / OFX)",
+                        icon = Icons.Default.FileUpload,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { showImportStatementDialog = true }
+                    )
+                }
+            }
+        }
+
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
