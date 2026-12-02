@@ -31,7 +31,7 @@ val AiPurple = Color(0xFF8B5CF6)
 enum class AppThemeMode(val label: String, val emoji: String, val subtitle: String) {
     EMERALD_DARK("Esmeralda Neo-Bank", "🌲", "Dark AMOLED com Verde Neon"),
     ULTRAVIOLET("Ultravioleta", "💜", "Roxo Profundo & Neon"),
-    GOLD_BLACK("Gold Black", "🪙", "Preto Puro com Dourado"),
+    GOLD_BLACK("Carvão & Ouro", "✨", "Paleta oficial da logo FinancIA"),
     LIGHT("Clean Light", "☀️", "Modo Claro Moderno");
 
     companion object {
@@ -198,22 +198,22 @@ private val UltravioletColorScheme = darkColorScheme(
     onSurfaceVariant = Color(0xFFC4B5FD)
 )
 
-// 3. Gold Black Edition (Preto OLED com Dourado de Luxo)
+// 3. Carvão & Ouro Champanhe (Identidade oficial da Logo FinancIA)
 private val GoldBlackColorScheme = darkColorScheme(
-    primary = Color(0xFFFFD700),
-    onPrimary = Color(0xFF291800),
-    primaryContainer = Color(0xFF78350F),
-    onPrimaryContainer = Color(0xFFFEF3C7),
-    secondary = Color(0xFFF59E0B),
-    onSecondary = Color.Black,
-    secondaryContainer = Color(0xFF451A03),
-    onSecondaryContainer = Color(0xFFFDE68A),
-    background = Color(0xFF000000),
-    surface = Color(0xFF141414),
-    surfaceVariant = Color(0xFF242424),
-    onBackground = Color(0xFFFFFBEB),
-    onSurface = Color(0xFFFEF3C7),
-    onSurfaceVariant = Color(0xFFD6C79C)
+    primary = Color(0xFFD8B970),
+    onPrimary = Color(0xFF191815),
+    primaryContainer = Color(0xFF8F7236),
+    onPrimaryContainer = Color(0xFFF6F1E5),
+    secondary = Color(0xFFBC9A52),
+    onSecondary = Color(0xFF191815),
+    secondaryContainer = Color(0xFF3A3528),
+    onSecondaryContainer = Color(0xFFF0E0B8),
+    background = Color(0xFF191815),
+    surface = Color(0xFF2D2C28),
+    surfaceVariant = Color(0xFF3A3832),
+    onBackground = Color(0xFFF6F1E5),
+    onSurface = Color(0xFFF6F1E5),
+    onSurfaceVariant = Color(0xFFC8BEAB)
 )
 
 // 4. Clean Light

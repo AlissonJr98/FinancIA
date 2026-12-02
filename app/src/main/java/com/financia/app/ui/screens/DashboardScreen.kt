@@ -107,6 +107,7 @@ import androidx.compose.ui.unit.dp
 import com.financia.app.core.export.CsvReportExporter
 import com.financia.app.core.export.PdfReportExporter
 import com.financia.app.core.notifications.BankNotificationService
+import com.financia.app.core.util.AccountScopeResolver
 import com.financia.app.core.util.AnnualSummary
 import com.financia.app.core.util.AnnualSummaryCalculator
 import com.financia.app.core.util.CreditCardMonthlySummary
@@ -160,6 +161,8 @@ fun DashboardScreen(
     spendingAlerts: List<SpendingAlert> = emptyList(),
     dashboardVisibility: DashboardVisibilityConfig = DashboardVisibilityConfig(),
     categoryBudgets: Map<String, Double>,
+    customAccounts: List<String> = emptyList(),
+    customCategories: List<String> = emptyList(),
     selectedMonth: Int,
     selectedYear: Int,
     searchQuery: String,
@@ -168,7 +171,7 @@ fun DashboardScreen(
     payDay: Int = 5,
     isPrivacyMode: Boolean,
     sharedSpaceId: String = "",
-    isViewingSharedSpace: Boolean = true,
+    isViewingSharedSpace: Boolean = false,
     onToggleSharedSpaceView: () -> Unit = {},
     onOpenProfile: () -> Unit = {},
     onPreviousMonth: () -> Unit,
@@ -187,6 +190,8 @@ fun DashboardScreen(
     onEditTransaction: (FinancialTransaction) -> Unit,
     onDuplicateTransaction: (FinancialTransaction) -> Unit,
     onDeleteTransaction: (String) -> Unit,
+    onMoveTransactionToOtherSpace: (FinancialTransaction) -> Unit = {},
+    onStopRecurringTransaction: (FinancialTransaction) -> Unit = {},
     onOpenSmartAdd: () -> Unit,
     onOpenFixedAndDebts: () -> Unit,
     onConvertCardInvoiceToRenegotiation: (LoanContract) -> Unit,
@@ -247,11 +252,17 @@ fun DashboardScreen(
             .sortedByDescending { it.second + it.third }
     }
 
-    val categoryDropdownOptions = remember {
-        listOf("Todas as Categorias") + TransactionCategory.entries.map { it.label }
+    val isCoupleMode = sharedSpaceId.isNotBlank() && isViewingSharedSpace
+
+    val categoryDropdownOptions = remember(customCategories) {
+        listOf("Todas as Categorias") + AccountScopeResolver.availableCategoriesForMode(customCategories)
     }
-    val accountDropdownOptions = remember {
-        listOf("Todas as Contas") + BankAccountOption.entries.map { it.label }
+    val accountDropdownOptions = remember(isCoupleMode, creditCards, customAccounts) {
+        listOf("Todas as Contas") + AccountScopeResolver.availableAccountsForMode(
+            isCoupleMode = isCoupleMode,
+            creditCards = creditCards,
+            customAccounts = customAccounts
+        )
     }
     val natureFilterOptions = remember {
         listOf(
@@ -287,12 +298,13 @@ fun DashboardScreen(
     }
     val balance = totalIncome - totalExpense
 
-    LaunchedEffect(balance, totalIncome, totalExpense) {
+    LaunchedEffect(balance, totalIncome, totalExpense, isCoupleMode) {
         FinancIAWidgetProvider.saveAndRefreshWidget(
             context = context,
             balance = balance,
             income = totalIncome,
-            expense = totalExpense
+            expense = totalExpense,
+            isCoupleMode = isCoupleMode
         )
     }
 
@@ -1323,7 +1335,10 @@ fun DashboardScreen(
                     FinancIADropdownField(
                         label = "Categoria",
                         selectedValue = selectedCatForBudget,
-                        options = TransactionCategory.entries.filter { !it.isIncomeDefault }.map { it.label },
+                        options = AccountScopeResolver.availableCategoriesForMode(
+                            customCategories = customCategories,
+                            expensesOnly = true
+                        ),
                         onOptionSelected = {
                             selectedCatForBudget = it
                             catLimitText = (categoryBudgets[it] ?: 0.0).takeIf { v -> v > 0 }?.toString() ?: ""
@@ -1437,12 +1452,16 @@ fun DashboardScreen(
                     FinancIADropdownField(
                         label = "Categoria",
                         selectedValue = editCategory,
-                        options = TransactionCategory.entries.map { it.label },
+                        options = AccountScopeResolver.availableCategoriesForMode(customCategories),
                         onOptionSelected = { editCategory = it },
                         optionIconProvider = { CategoryIconMapper.getIcon(it) }
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val editAccountOptions = (creditCards.map { it.name } + BankAccountOption.entries.map { it.label }).distinct()
+                        val editAccountOptions = AccountScopeResolver.availableAccountsForMode(
+                            isCoupleMode = isCoupleMode,
+                            creditCards = creditCards,
+                            customAccounts = customAccounts
+                        )
                         FinancIADropdownField(
                             label = if (editPayment.equals("Cartão de Crédito", ignoreCase = true) && creditCards.isNotEmpty()) {
                                 "Cartão / Conta"
@@ -1469,6 +1488,59 @@ fun DashboardScreen(
                         singleLine = false,
                         maxLines = 2
                     )
+                    if (sharedSpaceId.isNotBlank()) {
+                        val targetLabel = if (isCoupleMode) "Conta Pessoal" else "Conta Casal"
+                        OutlinedButton(
+                            onClick = {
+                                onMoveTransactionToOtherSpace(txToEdit)
+                                editingTransaction = null
+                                Toast.makeText(
+                                    context,
+                                    "Lançamento movido para $targetLabel!",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isCoupleMode) Icons.Default.Person else Icons.Default.Favorite,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Mover para $targetLabel", maxLines = 1)
+                        }
+                    }
+                    if (txToEdit.isRecurring && txToEdit.recurrenceEndTimestamp == 0L) {
+                        OutlinedButton(
+                            onClick = {
+                                onStopRecurringTransaction(txToEdit)
+                                editingTransaction = null
+                                Toast.makeText(
+                                    context,
+                                    "Recorrência encerrada a partir de $currentMonthLabel (histórico preservado).",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Repeat,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Parar recorrência a partir deste mês",
+                                color = MaterialTheme.colorScheme.error,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -1562,44 +1634,6 @@ fun DashboardScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                    }
-                }
-
-                if (sharedSpaceId.isNotBlank()) {
-                    Surface(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleSharedSpaceView()
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isViewingSharedSpace) Color(0xFFEC4899).copy(alpha = 0.16f)
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                        border = BorderStroke(
-                            1.dp,
-                            if (isViewingSharedSpace) Color(0xFFEC4899)
-                            else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (isViewingSharedSpace) Icons.Default.Favorite else Icons.Default.Person,
-                                contentDescription = "Alternar modo Casal ou Pessoal",
-                                tint = if (isViewingSharedSpace) Color(0xFFEC4899) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                text = if (isViewingSharedSpace) "Casal" else "Pessoal",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isViewingSharedSpace) Color(0xFFEC4899) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
                     }
                 }
             }

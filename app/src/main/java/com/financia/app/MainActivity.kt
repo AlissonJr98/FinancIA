@@ -9,16 +9,20 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
@@ -55,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -74,6 +79,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.financia.app.core.notifications.BillReminderNotifier
 import com.financia.app.core.security.BiometricAuthHelper
+import com.financia.app.core.util.AccountScopeResolver
 import com.financia.app.core.widget.FinancIAWidgetProvider
 import com.financia.app.ui.FinancIAViewModel
 import com.financia.app.ui.components.UpdateDialog
@@ -141,7 +147,20 @@ fun FinancIAAppRoot(
     val achievements by viewModel.achievements.collectAsState()
     val monthlyBudget by viewModel.monthlyBudget.collectAsState()
     val categoryBudgets by viewModel.categoryBudgets.collectAsState()
+    val activeCustomAccounts by viewModel.activeCustomAccounts.collectAsState()
+    val activeCustomCategories by viewModel.activeCustomCategories.collectAsState()
+    val frequentExpenseTemplates by viewModel.frequentExpenseTemplates.collectAsState()
+    val coupleSplitConfig by viewModel.coupleSplitConfig.collectAsState()
     val chatMessages by viewModel.chatMessages.collectAsState()
+
+    val isCoupleModeActive = AccountScopeResolver.isCoupleModeActive(
+        isViewingSharedCoupleSpace = uiState.isViewingSharedCoupleSpace,
+        configuredSharedSpaceId = profileConfig.sharedSpaceId
+    )
+    val activeSpaceKey = AccountScopeResolver.uiScopeKey(
+        isViewingSharedCoupleSpace = uiState.isViewingSharedCoupleSpace,
+        configuredSharedSpaceId = profileConfig.sharedSpaceId
+    )
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -149,7 +168,7 @@ fun FinancIAAppRoot(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ -> }
 
-    LaunchedEffect(currentUser, fixedBills, loans) {
+    LaunchedEffect(currentUser, fixedBills, loans, creditCards, isCoupleModeActive) {
         if (currentUser != null) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val granted = ContextCompat.checkSelfPermission(
@@ -163,7 +182,9 @@ fun FinancIAAppRoot(
             BillReminderNotifier.checkAndNotifyDueBills(
                 context = context,
                 fixedBills = fixedBills,
-                loans = loans
+                loans = loans,
+                creditCards = creditCards,
+                isCoupleMode = isCoupleModeActive
             )
         }
     }
@@ -342,79 +363,146 @@ fun FinancIAAppRoot(
     Scaffold(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "FinancIA • ${currentTab.labelForLanguage(langCode)}",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                actions = {
-                    // Se o Modo Casal estiver configurado, mostra ícone de Coração para alternar rápido entre Carteira do Casal vs Individual
-                    if (profileConfig.sharedSpaceId.isNotBlank()) {
-                        IconButton(
-                            onClick = {
-                                viewModel.toggleSharedCoupleView()
-                                val modeMsg = if (!uiState.isViewingSharedCoupleSpace) {
-                                    "Exibindo Carteira Compartilhada do Casal (${profileConfig.sharedSpaceId})"
-                                } else {
-                                    "Exibindo sua Carteira Individual"
-                                }
-                                Toast.makeText(context, modeMsg, Toast.LENGTH_SHORT).show()
-                            }
-                        ) {
+            Column {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = "FinancIA • ${currentTab.labelForLanguage(langCode)}",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    actions = {
+                        IconButton(onClick = { viewModel.cycleThemeMode() }) {
                             Icon(
-                                imageVector = Icons.Default.Favorite,
-                                contentDescription = "Alternar Modo Casal",
-                                tint = if (uiState.isViewingSharedCoupleSpace) Color(0xFFEC4899)
+                                imageVector = when (uiState.themeMode) {
+                                    AppThemeMode.EMERALD_DARK -> Icons.Default.DarkMode
+                                    AppThemeMode.ULTRAVIOLET -> Icons.Default.AutoAwesome
+                                    AppThemeMode.GOLD_BLACK -> Icons.Default.DarkMode
+                                    AppThemeMode.LIGHT -> Icons.Default.LightMode
+                                },
+                                contentDescription = "Alternar Tema (${uiState.themeMode.label})"
+                            )
+                        }
+
+                        IconButton(onClick = { viewModel.checkForGitHubUpdates(silent = false) }) {
+                            BadgedBox(
+                                badge = {
+                                    if (uiState.updateInfo?.hasUpdate == true) {
+                                        Badge()
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SystemUpdate,
+                                    contentDescription = "Verificar Atualização do App"
+                                )
+                            }
+                        }
+
+                        IconButton(onClick = { currentTab = MainTab.PROFILE }) {
+                            Icon(
+                                imageVector = Icons.Default.Person,
+                                contentDescription = "Abrir Painel de Perfil & Casal",
+                                tint = if (currentTab == MainTab.PROFILE) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                    }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    )
+                )
 
-                    IconButton(onClick = { viewModel.cycleThemeMode() }) {
-                        Icon(
-                            imageVector = when (uiState.themeMode) {
-                                AppThemeMode.EMERALD_DARK -> Icons.Default.DarkMode
-                                AppThemeMode.ULTRAVIOLET -> Icons.Default.AutoAwesome
-                                AppThemeMode.GOLD_BLACK -> Icons.Default.DarkMode
-                                AppThemeMode.LIGHT -> Icons.Default.LightMode
-                            },
-                            contentDescription = "Alternar Tema (${uiState.themeMode.label})"
-                        )
-                    }
-
-                    IconButton(onClick = { viewModel.checkForGitHubUpdates(silent = false) }) {
-                        BadgedBox(
-                            badge = {
-                                if (uiState.updateInfo?.hasUpdate == true) {
-                                    Badge()
+                // Barra persistente de separação explícita entre Conta Pessoal e Conta Casal em todas as abas
+                if (profileConfig.sharedSpaceId.isNotBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 1.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val personalSelected = !isCoupleModeActive
+                            val personalAccent = MaterialTheme.colorScheme.primary
+                            Surface(
+                                onClick = { viewModel.setSharedCoupleView(false) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (personalSelected) personalAccent.copy(alpha = 0.16f)
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                border = BorderStroke(
+                                    width = if (personalSelected) 1.5.dp else 1.dp,
+                                    color = if (personalSelected) personalAccent
+                                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                                ),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(vertical = 7.dp, horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Person,
+                                        contentDescription = null,
+                                        tint = if (personalSelected) personalAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Conta Pessoal",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (personalSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (personalSelected) personalAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
                                 }
                             }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SystemUpdate,
-                                contentDescription = "Verificar Atualização do App"
-                            )
+
+                            val coupleAccent = Color(0xFFEC4899)
+                            Surface(
+                                onClick = { viewModel.setSharedCoupleView(true) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isCoupleModeActive) coupleAccent.copy(alpha = 0.16f)
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                border = BorderStroke(
+                                    width = if (isCoupleModeActive) 1.5.dp else 1.dp,
+                                    color = if (isCoupleModeActive) coupleAccent
+                                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                                ),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(vertical = 7.dp, horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Favorite,
+                                        contentDescription = null,
+                                        tint = if (isCoupleModeActive) coupleAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Conta Casal",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (isCoupleModeActive) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isCoupleModeActive) coupleAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
                     }
-
-                    IconButton(onClick = { currentTab = MainTab.PROFILE }) {
-                        Icon(
-                            imageVector = Icons.Default.Person,
-                            contentDescription = "Abrir Painel de Perfil & Casal",
-                            tint = if (currentTab == MainTab.PROFILE) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
-            )
+                }
+            }
         },
         bottomBar = {
             NavigationBar {
@@ -494,114 +582,131 @@ fun FinancIAAppRoot(
         Box(modifier = Modifier.padding(innerPadding)) {
             when (currentTab) {
                 MainTab.DASHBOARD -> {
-                    DashboardScreen(
-                        userName = displayUserName,
-                        transactions = monthTransactions,
-                        sixMonthsStats = sixMonthsStats,
-                        futureProjections = futureProjections,
-                        fixedBills = fixedBills,
-                        loans = loans,
-                        savingsGoals = savingsGoals,
-                        wishlist = wishlist,
-                        creditCards = creditCards,
-                        creditCardSummaries = creditCardSummaries,
-                        annualSummary = annualSummary,
-                        spendingAlerts = spendingAlerts,
-                        dashboardVisibility = uiState.dashboardVisibility,
-                        categoryBudgets = categoryBudgets,
-                        selectedMonth = uiState.selectedMonth,
-                        selectedYear = uiState.selectedYear,
-                        searchQuery = uiState.searchQuery,
-                        selectedCategory = uiState.selectedCategoryFilter,
-                        monthlyBudget = monthlyBudget,
-                        payDay = profileConfig.payDay,
-                        isPrivacyMode = uiState.isPrivacyMode,
-                        sharedSpaceId = profileConfig.sharedSpaceId,
-                        isViewingSharedSpace = uiState.isViewingSharedCoupleSpace,
-                        onToggleSharedSpaceView = viewModel::toggleSharedCoupleView,
-                        onOpenProfile = { currentTab = MainTab.PROFILE },
-                        onPreviousMonth = viewModel::previousMonth,
-                        onNextMonth = viewModel::nextMonth,
-                        onSearchQueryChange = viewModel::setSearchQuery,
-                        onSelectCategory = viewModel::setCategoryFilter,
-                        onTogglePrivacyMode = viewModel::togglePrivacyMode,
-                        onSaveMonthlyBudget = viewModel::updateMonthlyBudget,
-                        onSaveCategoryBudget = viewModel::updateCategoryBudget,
-                        onSaveWishlistItem = viewModel::saveWishlistItem,
-                        onDeleteWishlistItem = viewModel::deleteWishlistItem,
-                        onSaveCreditCard = viewModel::saveCreditCard,
-                        onDeleteCreditCard = viewModel::deleteCreditCard,
-                        onPayCreditCardInvoice = viewModel::payCreditCardInvoice,
-                        onDepositSavingsGoal = { goal, amt ->
-                            viewModel.saveSavingsGoal(goal.copy(currentAmount = goal.currentAmount + amt))
-                        },
-                        onEditTransaction = viewModel::updateExistingTransaction,
-                        onDuplicateTransaction = viewModel::duplicateTransaction,
-                        onDeleteTransaction = viewModel::deleteTransaction,
-                        onOpenSmartAdd = { currentTab = MainTab.SMART_ADD },
-                        onOpenFixedAndDebts = { currentTab = MainTab.FIXED_AND_DEBTS },
-                        onConvertCardInvoiceToRenegotiation = viewModel::saveLoanContract,
-                        onAskAiCanIBuy = { prompt ->
-                            currentTab = MainTab.ADVISOR
-                            viewModel.sendAdvisorMessage(prompt)
-                        }
-                    )
+                    key(activeSpaceKey) {
+                        DashboardScreen(
+                            userName = displayUserName,
+                            transactions = monthTransactions,
+                            sixMonthsStats = sixMonthsStats,
+                            futureProjections = futureProjections,
+                            fixedBills = fixedBills,
+                            loans = loans,
+                            savingsGoals = savingsGoals,
+                            wishlist = wishlist,
+                            creditCards = creditCards,
+                            creditCardSummaries = creditCardSummaries,
+                            annualSummary = annualSummary,
+                            spendingAlerts = spendingAlerts,
+                            dashboardVisibility = uiState.dashboardVisibility,
+                            categoryBudgets = categoryBudgets,
+                            customAccounts = activeCustomAccounts,
+                            customCategories = activeCustomCategories,
+                            selectedMonth = uiState.selectedMonth,
+                            selectedYear = uiState.selectedYear,
+                            searchQuery = uiState.searchQuery,
+                            selectedCategory = uiState.selectedCategoryFilter,
+                            monthlyBudget = monthlyBudget,
+                            payDay = profileConfig.payDay,
+                            isPrivacyMode = uiState.isPrivacyMode,
+                            sharedSpaceId = profileConfig.sharedSpaceId,
+                            isViewingSharedSpace = isCoupleModeActive,
+                            onToggleSharedSpaceView = viewModel::toggleSharedCoupleView,
+                            onOpenProfile = { currentTab = MainTab.PROFILE },
+                            onPreviousMonth = viewModel::previousMonth,
+                            onNextMonth = viewModel::nextMonth,
+                            onSearchQueryChange = viewModel::setSearchQuery,
+                            onSelectCategory = viewModel::setCategoryFilter,
+                            onTogglePrivacyMode = viewModel::togglePrivacyMode,
+                            onSaveMonthlyBudget = viewModel::updateMonthlyBudget,
+                            onSaveCategoryBudget = viewModel::updateCategoryBudget,
+                            onSaveWishlistItem = viewModel::saveWishlistItem,
+                            onDeleteWishlistItem = viewModel::deleteWishlistItem,
+                            onSaveCreditCard = viewModel::saveCreditCard,
+                            onDeleteCreditCard = viewModel::deleteCreditCard,
+                            onPayCreditCardInvoice = viewModel::payCreditCardInvoice,
+                            onDepositSavingsGoal = { goal, amt ->
+                                viewModel.saveSavingsGoal(goal.copy(currentAmount = goal.currentAmount + amt))
+                            },
+                            onEditTransaction = viewModel::updateExistingTransaction,
+                            onDuplicateTransaction = viewModel::duplicateTransaction,
+                            onDeleteTransaction = viewModel::deleteTransaction,
+                            onMoveTransactionToOtherSpace = viewModel::moveTransactionToOtherSpace,
+                            onStopRecurringTransaction = viewModel::stopRecurringFromSelectedMonth,
+                            onOpenSmartAdd = { currentTab = MainTab.SMART_ADD },
+                            onOpenFixedAndDebts = { currentTab = MainTab.FIXED_AND_DEBTS },
+                            onConvertCardInvoiceToRenegotiation = viewModel::saveLoanContract,
+                            onAskAiCanIBuy = { prompt ->
+                                currentTab = MainTab.ADVISOR
+                                viewModel.sendAdvisorMessage(prompt)
+                            }
+                        )
+                    }
                 }
 
                 MainTab.FIXED_AND_DEBTS -> {
-                    FixedAndDebtsScreen(
-                        selectedMonth = uiState.selectedMonth,
-                        selectedYear = uiState.selectedYear,
-                        fixedBills = fixedBills,
-                        loans = loans,
-                        savingsGoals = savingsGoals,
-                        receivables = receivables,
-                        onSaveFixedBill = viewModel::saveFixedBill,
-                        onPayFixedBillForMonth = viewModel::payFixedBillForMonth,
-                        onDeleteFixedBill = viewModel::deleteFixedBill,
-                        onSaveLoanContract = viewModel::saveLoanContract,
-                        onPayOrAmortizeLoan = viewModel::payOrAmortizeLoan,
-                        onDeleteLoanContract = viewModel::deleteLoanContract,
-                        onSaveSavingsGoal = viewModel::saveSavingsGoal,
-                        onDeleteSavingsGoal = viewModel::deleteSavingsGoal,
-                        onSaveReceivable = viewModel::saveReceivable,
-                        onMarkReceivableAsPaid = viewModel::markReceivableAsPaid,
-                        onDeleteReceivable = viewModel::deleteReceivable,
-                        onSimulatePayoffInAiChat = {
-                            currentTab = MainTab.ADVISOR
-                            viewModel.sendAdvisorMessage(
-                                "Analise meus empréstimos, financiamentos e renegociações ativas e monte um plano estratégico de quitação e amortização (Efeito Bola de Neve vs. Juros) considerando meu saldo e minhas contas fixas."
-                            )
-                        }
-                    )
+                    key(activeSpaceKey) {
+                        FixedAndDebtsScreen(
+                            selectedMonth = uiState.selectedMonth,
+                            selectedYear = uiState.selectedYear,
+                            fixedBills = fixedBills,
+                            loans = loans,
+                            savingsGoals = savingsGoals,
+                            receivables = receivables,
+                            onSaveFixedBill = viewModel::saveFixedBill,
+                            onPayFixedBillForMonth = viewModel::payFixedBillForMonth,
+                            onDeleteFixedBill = viewModel::deleteFixedBill,
+                            onSaveLoanContract = viewModel::saveLoanContract,
+                            onPayOrAmortizeLoan = viewModel::payOrAmortizeLoan,
+                            onDeleteLoanContract = viewModel::deleteLoanContract,
+                            onSaveSavingsGoal = viewModel::saveSavingsGoal,
+                            onDeleteSavingsGoal = viewModel::deleteSavingsGoal,
+                            onSaveReceivable = viewModel::saveReceivable,
+                            onMarkReceivableAsPaid = viewModel::markReceivableAsPaid,
+                            onDeleteReceivable = viewModel::deleteReceivable,
+                            onSimulatePayoffInAiChat = {
+                                currentTab = MainTab.ADVISOR
+                                viewModel.sendAdvisorMessage(
+                                    "Analise meus empréstimos, financiamentos e renegociações ativas e monte um plano estratégico de quitação e amortização (Efeito Bola de Neve vs. Juros) considerando meu saldo e minhas contas fixas."
+                                )
+                            }
+                        )
+                    }
                 }
 
                 MainTab.SMART_ADD -> {
-                    SmartEntryScreen(
-                        isProcessingAi = uiState.isProcessingAi,
-                        aiStatusMessage = uiState.aiStatusMessage,
-                        pendingAiDraft = uiState.pendingAiDraft,
-                        customAccounts = profileConfig.customAccounts,
-                        customCategories = profileConfig.customCategories,
-                        creditCards = creditCards,
-                        onAnalyzeText = viewModel::processNaturalLanguageInput,
-                        onAnalyzeReceiptBitmap = viewModel::processReceiptPhoto,
-                        onAutoCategorize = viewModel::autoCategorizeTitle,
-                        onSaveTransaction = viewModel::addManualTransaction,
-                        onTransactionSavedNavigateHome = {
-                            viewModel.clearPendingAiDraft()
-                            currentTab = MainTab.DASHBOARD
-                        }
-                    )
+                    key(activeSpaceKey) {
+                        SmartEntryScreen(
+                            isProcessingAi = uiState.isProcessingAi,
+                            aiStatusMessage = uiState.aiStatusMessage,
+                            pendingAiDraft = uiState.pendingAiDraft,
+                            customAccounts = activeCustomAccounts,
+                            customCategories = activeCustomCategories,
+                            creditCards = creditCards,
+                            frequentTemplates = frequentExpenseTemplates,
+                            isCoupleMode = isCoupleModeActive,
+                            sharedSpaceId = profileConfig.sharedSpaceId,
+                            onAnalyzeText = viewModel::processNaturalLanguageInput,
+                            onAnalyzeReceiptBitmap = viewModel::processReceiptPhoto,
+                            onAutoCategorize = viewModel::autoCategorizeTitle,
+                            onSaveTransaction = viewModel::addManualTransaction,
+                            onTransactionSavedNavigateHome = {
+                                viewModel.clearPendingAiDraft()
+                                currentTab = MainTab.DASHBOARD
+                            }
+                        )
+                    }
                 }
 
                 MainTab.ADVISOR -> {
-                    AdvisorChatScreen(
-                        messages = chatMessages,
-                        isThinking = uiState.isAdvisorThinking,
-                        onSendMessage = viewModel::sendAdvisorMessage,
-                        onClearChat = viewModel::clearAdvisorChat
-                    )
+                    key(activeSpaceKey) {
+                        AdvisorChatScreen(
+                            messages = chatMessages,
+                            isThinking = uiState.isAdvisorThinking,
+                            isCoupleMode = isCoupleModeActive,
+                            sharedSpaceId = profileConfig.sharedSpaceId,
+                            onSendMessage = viewModel::sendAdvisorMessage,
+                            onClearChat = viewModel::clearAdvisorChat
+                        )
+                    }
                 }
 
                 MainTab.PROFILE -> {
@@ -612,17 +717,25 @@ fun FinancIAAppRoot(
                         loans = loans,
                         selectedMonth = uiState.selectedMonth,
                         selectedYear = uiState.selectedYear,
+                        annualSummary = annualSummary,
+                        coupleSplitConfig = coupleSplitConfig,
                         achievements = achievements,
-                        isViewingSharedSpace = uiState.isViewingSharedCoupleSpace,
+                        activeCustomAccounts = activeCustomAccounts,
+                        activeCustomCategories = activeCustomCategories,
+                        isViewingSharedSpace = isCoupleModeActive,
                         isPrivacyMode = uiState.isPrivacyMode,
                         isBiometricEnabled = isBiometricEnabled,
                         themeMode = uiState.themeMode,
                         dashboardVisibility = uiState.dashboardVisibility,
                         onUpdateDashboardVisibility = viewModel::updateDashboardVisibility,
                         onSaveProfile = viewModel::saveUserProfileConfig,
+                        onSaveCoupleSplitConfig = viewModel::saveCoupleSplitConfig,
+                        onSaveCustomAccounts = viewModel::updateCustomAccounts,
+                        onSaveCustomCategories = viewModel::updateCustomCategories,
                         onCreateOrJoinSharedSpace = viewModel::createOrJoinSharedSpace,
                         onLeaveSharedSpace = viewModel::leaveSharedSpace,
                         onToggleSharedSpaceView = viewModel::toggleSharedCoupleView,
+                        onSetSharedCoupleView = viewModel::setSharedCoupleView,
                         onTogglePrivacyMode = viewModel::togglePrivacyMode,
                         onToggleBiometric = toggleBiometricAction,
                         onCycleThemeMode = viewModel::cycleThemeMode,
@@ -631,10 +744,12 @@ fun FinancIAAppRoot(
                             viewModel.importBankStatementFile(context, uri, accName, onDone)
                         },
                         onRunCoupleAiMeeting = {
-                            currentTab = MainTab.ADVISOR
-                            viewModel.sendAdvisorMessage(
-                                "Faça nossa Reunião Financeira do Casal deste mês! Analise nossas despesas fixas (água, luz, moradia), gastos variáveis, empréstimos e a divisão entre nós (${profileConfig.coupleSplitMode}), e dê 3 recomendações práticas para o casal economizar e atingir nossas metas juntos."
-                            )
+                            if (isCoupleModeActive) {
+                                currentTab = MainTab.ADVISOR
+                                viewModel.sendAdvisorMessage(
+                                    "Faça nossa Reunião Financeira do Casal deste mês! Analise nossas despesas fixas (água, luz, moradia), gastos variáveis, empréstimos e a divisão entre nós (${profileConfig.coupleSplitMode}), e dê 3 recomendações práticas para o casal economizar e atingir nossas metas juntos."
+                                )
+                            }
                         },
                         onSignOut = viewModel::signOut
                     )

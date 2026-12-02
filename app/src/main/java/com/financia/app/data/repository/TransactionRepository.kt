@@ -1,6 +1,9 @@
 package com.financia.app.data.repository
 
+import com.financia.app.core.util.AccountScopeResolver
 import com.financia.app.data.model.ChatMessage
+import com.financia.app.data.model.CoupleSplitConfig
+import com.financia.app.data.model.CoupleSplitMode
 import com.financia.app.data.model.CreditCardItem
 import com.financia.app.data.model.ExpenseNature
 import com.financia.app.data.model.FinancialTransaction
@@ -140,6 +143,7 @@ class TransactionRepository @Inject constructor(
                     val notes = doc.getString("notes") ?: ""
                     val createdByAi = doc.getBoolean("createdByAi") ?: false
                     val isRecurring = doc.getBoolean("isRecurring") ?: false
+                    val recurrenceEndTimestamp = doc.getLong("recurrenceEndTimestamp") ?: 0L
                     val installmentCount = (doc.getLong("installmentCount") ?: 1L).toInt()
                     val installmentIndex = (doc.getLong("installmentIndex") ?: 1L).toInt()
                     val expenseNature = doc.getString("expenseNature")
@@ -162,6 +166,7 @@ class TransactionRepository @Inject constructor(
                         notes = notes,
                         createdByAi = createdByAi,
                         isRecurring = isRecurring,
+                        recurrenceEndTimestamp = recurrenceEndTimestamp,
                         installmentCount = installmentCount,
                         installmentIndex = installmentIndex,
                         expenseNature = expenseNature,
@@ -241,6 +246,58 @@ class TransactionRepository @Inject constructor(
             .collection("transactions")
             .document(transactionId)
             .delete()
+            .await()
+    }
+
+    /**
+     * Move atomicamente (via Firestore batch) uma transação entre Conta Pessoal ("") e Conta Casal (spaceId),
+     * sanitizando o nome da conta para o espaço de destino e preservando zero duplicidade.
+     */
+    suspend fun moveTransactionBetweenSpaces(
+        transaction: FinancialTransaction,
+        fromSpaceId: String,
+        toSpaceId: String
+    ): Result<Unit> = runCatching {
+        val uid = auth.currentUser?.uid ?: error("Usuário não autenticado.")
+        require(transaction.id.isNotBlank()) { "ID da transação inválido." }
+        if (fromSpaceId.trim().uppercase() == toSpaceId.trim().uppercase()) return@runCatching
+
+        val sourceRef = rootDoc(uid, fromSpaceId)
+            .collection("transactions")
+            .document(transaction.id)
+        val destRef = rootDoc(uid, toSpaceId)
+            .collection("transactions")
+            .document()
+
+        val movedTx = transaction.copy(
+            id = destRef.id,
+            accountName = AccountScopeResolver.sanitizeAccountForMode(
+                transaction.accountName,
+                isCoupleMode = toSpaceId.isNotBlank()
+            ),
+            authorName = transaction.authorName.ifBlank { currentAuthorName() },
+            authorUid = transaction.authorUid.ifBlank { uid },
+            createdAt = System.currentTimeMillis()
+        )
+
+        val batch = firestore.batch()
+        batch.set(destRef, movedTx.toFirestoreMap())
+        batch.delete(sourceRef)
+        batch.commit().await()
+    }
+
+    suspend fun stopRecurringTransaction(
+        transaction: FinancialTransaction,
+        endTimestamp: Long,
+        sharedSpaceId: String = ""
+    ): Result<Unit> = runCatching {
+        val uid = auth.currentUser?.uid ?: error("Usuário não autenticado.")
+        require(transaction.id.isNotBlank()) { "ID da transação inválido." }
+        val updated = transaction.copy(recurrenceEndTimestamp = endTimestamp)
+        rootDoc(uid, sharedSpaceId)
+            .collection("transactions")
+            .document(transaction.id)
+            .set(updated.toFirestoreMap())
             .await()
     }
 
@@ -788,5 +845,157 @@ class TransactionRepository @Inject constructor(
         val batch = firestore.batch()
         snapshot.documents.forEach { batch.delete(it.reference) }
         batch.commit().await()
+    }
+
+    // --- Configurações Financeiras Isoladas por Espaço (Pessoal vs. Casal) ---
+
+    fun observeSpaceMonthlyBudget(userId: String, sharedSpaceId: String = ""): Flow<Double> = callbackFlow {
+        val subscription = rootDoc(userId, sharedSpaceId)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(0.0)
+                    return@addSnapshotListener
+                }
+                val budget = snapshot?.getDouble("monthlyBudget") ?: 0.0
+                trySend(budget)
+            }
+        awaitClose { subscription.remove() }
+    }
+
+    suspend fun updateSpaceMonthlyBudget(budget: Double, sharedSpaceId: String = ""): Result<Unit> = runCatching {
+        val uid = auth.currentUser?.uid ?: error("Usuário não autenticado.")
+        val data = mapOf(
+            "monthlyBudget" to budget.coerceAtLeast(0.0),
+            "updatedAt" to System.currentTimeMillis()
+        )
+        rootDoc(uid, sharedSpaceId)
+            .set(data, SetOptions.merge())
+            .await()
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun observeSpaceCategoryBudgets(userId: String, sharedSpaceId: String = ""): Flow<Map<String, Double>> = callbackFlow {
+        val subscription = rootDoc(userId, sharedSpaceId)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(emptyMap())
+                    return@addSnapshotListener
+                }
+                val rawMap = snapshot?.get("categoryBudgets") as? Map<String, Any> ?: emptyMap()
+                val parsed = rawMap.mapNotNull { (k, v) ->
+                    val num = (v as? Number)?.toDouble() ?: return@mapNotNull null
+                    k to num
+                }.toMap()
+                trySend(parsed)
+            }
+        awaitClose { subscription.remove() }
+    }
+
+    suspend fun updateSpaceCategoryBudget(
+        categoryName: String,
+        limit: Double,
+        existing: Map<String, Double>,
+        sharedSpaceId: String = ""
+    ): Result<Unit> = runCatching {
+        val uid = auth.currentUser?.uid ?: error("Usuário não autenticado.")
+        val newMap = existing.toMutableMap().apply {
+            if (limit <= 0.0) remove(categoryName) else put(categoryName, limit)
+        }
+        val data = mapOf(
+            "categoryBudgets" to newMap,
+            "updatedAt" to System.currentTimeMillis()
+        )
+        rootDoc(uid, sharedSpaceId)
+            .set(data, SetOptions.merge())
+            .await()
+    }
+
+    fun observeSpaceCustomLists(userId: String, sharedSpaceId: String = ""): Flow<Pair<List<String>, List<String>>> = callbackFlow {
+        val subscription = rootDoc(userId, sharedSpaceId)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null) {
+                    trySend(emptyList<String>() to emptyList())
+                    return@addSnapshotListener
+                }
+                val accounts = (snapshot.get("customAccounts") as? List<*>)
+                    ?.mapNotNull { it as? String }
+                    ?.filter { it.isNotBlank() }
+                    ?: emptyList()
+                val categories = (snapshot.get("customCategories") as? List<*>)
+                    ?.mapNotNull { it as? String }
+                    ?.filter { it.isNotBlank() }
+                    ?: emptyList()
+                trySend(accounts to categories)
+            }
+        awaitClose { subscription.remove() }
+    }
+
+    suspend fun saveSpaceCustomAccounts(accounts: List<String>, sharedSpaceId: String = ""): Result<Unit> = runCatching {
+        val uid = auth.currentUser?.uid ?: error("Usuário não autenticado.")
+        val clean = accounts.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(30)
+        val data = mapOf(
+            "customAccounts" to clean,
+            "updatedAt" to System.currentTimeMillis()
+        )
+        rootDoc(uid, sharedSpaceId)
+            .set(data, SetOptions.merge())
+            .await()
+    }
+
+    suspend fun saveSpaceCustomCategories(categories: List<String>, sharedSpaceId: String = ""): Result<Unit> = runCatching {
+        val uid = auth.currentUser?.uid ?: error("Usuário não autenticado.")
+        val clean = categories.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(30)
+        val data = mapOf(
+            "customCategories" to clean,
+            "updatedAt" to System.currentTimeMillis()
+        )
+        rootDoc(uid, sharedSpaceId)
+            .set(data, SetOptions.merge())
+            .await()
+    }
+
+    // --- Regra de Divisão & Rendas do Casal sincronizadas em /sharedSpaces/{spaceId} ---
+
+    fun observeCoupleSplitConfig(spaceId: String): Flow<CoupleSplitConfig> = callbackFlow {
+        val cleanSpace = spaceId.trim().uppercase()
+        if (cleanSpace.isBlank()) {
+            trySend(CoupleSplitConfig())
+            close()
+            return@callbackFlow
+        }
+        val subscription = firestore.collection("sharedSpaces")
+            .document(cleanSpace)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null) {
+                    trySend(CoupleSplitConfig())
+                    return@addSnapshotListener
+                }
+                val splitMode = snapshot.getString("splitMode") ?: CoupleSplitMode.FIFTY_FIFTY.name
+                val ownerIncome = snapshot.getDouble("ownerIncome") ?: 0.0
+                val partnerIncome = snapshot.getDouble("partnerIncome") ?: 0.0
+                trySend(
+                    CoupleSplitConfig(
+                        splitMode = splitMode,
+                        ownerIncome = ownerIncome,
+                        partnerIncome = partnerIncome
+                    )
+                )
+            }
+        awaitClose { subscription.remove() }
+    }
+
+    suspend fun saveCoupleSplitConfig(spaceId: String, config: CoupleSplitConfig): Result<Unit> = runCatching {
+        val cleanSpace = spaceId.trim().uppercase()
+        require(cleanSpace.isNotBlank()) { "Espaço do casal inválido." }
+        val data = mapOf(
+            "splitMode" to config.splitMode.take(30),
+            "ownerIncome" to config.ownerIncome.coerceAtLeast(0.0),
+            "partnerIncome" to config.partnerIncome.coerceAtLeast(0.0),
+            "updatedAt" to System.currentTimeMillis()
+        )
+        firestore.collection("sharedSpaces")
+            .document(cleanSpace)
+            .set(data, SetOptions.merge())
+            .await()
     }
 }

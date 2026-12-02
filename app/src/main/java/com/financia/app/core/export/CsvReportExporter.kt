@@ -3,6 +3,7 @@ package com.financia.app.core.export
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
+import com.financia.app.core.util.AnnualSummary
 import com.financia.app.data.model.FinancialTransaction
 import java.io.File
 import java.text.SimpleDateFormat
@@ -72,6 +73,61 @@ object CsvReportExporter {
         }
 
         val chooser = Intent.createChooser(shareIntent, "Exportar Relatório Excel/CSV ($periodLabel)").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+    }
+
+    fun exportAndShareAnnualCsv(
+        context: Context,
+        annualSummary: AnnualSummary,
+        accountModeLabel: String
+    ) {
+        val ptBr = Locale("pt", "BR")
+        val safeMode = accountModeLabel.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val csvFile = File(dir, "Balanco_Anual_${annualSummary.year}_$safeMode.csv")
+
+        val csvContent = buildString {
+            append("\uFEFF")
+            appendLine("Ano;Conta;Mes;Receitas (R$);Despesas (R$);Saldo (R$)")
+            val cleanMode = sanitizeCsvCell(accountModeLabel)
+            annualSummary.monthlyRows.forEach { row ->
+                val inc = String.format(ptBr, "%.2f", row.income)
+                val exp = String.format(ptBr, "%.2f", row.expense)
+                val bal = String.format(ptBr, "%.2f", row.balance)
+                appendLine("${annualSummary.year};$cleanMode;${sanitizeCsvCell(row.monthLabel)};$inc;$exp;$bal")
+            }
+            val totalInc = String.format(ptBr, "%.2f", annualSummary.totalIncome)
+            val totalExp = String.format(ptBr, "%.2f", annualSummary.totalExpense)
+            val totalNet = String.format(ptBr, "%.2f", annualSummary.netSavings)
+            appendLine("${annualSummary.year};$cleanMode;TOTAL ANUAL;$totalInc;$totalExp;$totalNet")
+
+            if (annualSummary.topCategories.isNotEmpty()) {
+                appendLine()
+                appendLine("Categoria;Total Gasto no Ano (R$)")
+                annualSummary.topCategories.forEach { (cat, total) ->
+                    appendLine("${sanitizeCsvCell(cat)};${String.format(ptBr, "%.2f", total)}")
+                }
+            }
+        }
+
+        csvFile.writeText(csvContent, Charsets.UTF_8)
+
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            csvFile
+        )
+
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/csv"
+            putExtra(Intent.EXTRA_SUBJECT, "Balanço Anual ${annualSummary.year} FinancIA - $accountModeLabel")
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+
+        val chooser = Intent.createChooser(shareIntent, "Exportar Balanço Anual CSV (${annualSummary.year})").apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(chooser)

@@ -80,6 +80,9 @@ import androidx.compose.ui.unit.dp
 import com.financia.app.core.export.CsvReportExporter
 import com.financia.app.core.export.PdfReportExporter
 import com.financia.app.core.notifications.BankNotificationService
+import com.financia.app.core.util.AccountScopeResolver
+import com.financia.app.core.util.AnnualSummary
+import com.financia.app.core.util.AnnualSummaryCalculator
 import com.financia.app.core.util.CoupleSettlementCalculator
 import com.financia.app.core.util.DashboardVisibilityConfig
 import com.financia.app.core.util.SettlementDirection
@@ -87,6 +90,7 @@ import com.financia.app.data.model.AchievementBadge
 import com.financia.app.data.model.AppCurrency
 import com.financia.app.data.model.AppLanguage
 import com.financia.app.data.model.BankAccountOption
+import com.financia.app.data.model.CoupleSplitConfig
 import com.financia.app.data.model.CoupleSplitMode
 import com.financia.app.data.model.FinancialTransaction
 import com.financia.app.data.model.FixedBillTemplate
@@ -118,7 +122,11 @@ fun ProfileAndSharingScreen(
     loans: List<LoanContract> = emptyList(),
     selectedMonth: Int = Calendar.getInstance().get(Calendar.MONTH),
     selectedYear: Int = Calendar.getInstance().get(Calendar.YEAR),
+    annualSummary: AnnualSummary = AnnualSummaryCalculator.calculate(emptyList(), selectedYear),
+    coupleSplitConfig: CoupleSplitConfig = CoupleSplitConfig(),
     achievements: List<AchievementBadge>,
+    activeCustomAccounts: List<String> = emptyList(),
+    activeCustomCategories: List<String> = emptyList(),
     isViewingSharedSpace: Boolean,
     isPrivacyMode: Boolean,
     isBiometricEnabled: Boolean,
@@ -126,9 +134,13 @@ fun ProfileAndSharingScreen(
     dashboardVisibility: DashboardVisibilityConfig = DashboardVisibilityConfig(),
     onUpdateDashboardVisibility: (DashboardVisibilityConfig) -> Unit = {},
     onSaveProfile: (UserProfileConfig) -> Unit,
+    onSaveCoupleSplitConfig: (CoupleSplitConfig) -> Unit = {},
+    onSaveCustomAccounts: (List<String>) -> Unit = {},
+    onSaveCustomCategories: (List<String>) -> Unit = {},
     onCreateOrJoinSharedSpace: (String, String) -> Unit,
     onLeaveSharedSpace: () -> Unit,
     onToggleSharedSpaceView: () -> Unit,
+    onSetSharedCoupleView: (Boolean) -> Unit = {},
     onTogglePrivacyMode: () -> Unit,
     onToggleBiometric: () -> Unit,
     onCycleThemeMode: () -> Unit,
@@ -150,8 +162,19 @@ fun ProfileAndSharingScreen(
         "$monthName $selectedYear"
     }
 
+    val isCoupleMode = isViewingSharedSpace && profileConfig.sharedSpaceId.isNotBlank()
+    val activeAccountModeLabel = if (isCoupleMode) {
+        "Conta Casal (${profileConfig.sharedSpaceId})"
+    } else {
+        "Conta Pessoal"
+    }
+
     var showImportStatementDialog by remember { mutableStateOf(false) }
-    var importAccountName by remember { mutableStateOf(BankAccountOption.NUBANK.label) }
+    var importAccountName by remember(isCoupleMode) {
+        mutableStateOf(
+            if (isCoupleMode) BankAccountOption.CONTA_CASAL.label else BankAccountOption.NUBANK.label
+        )
+    }
     val statementFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -159,7 +182,7 @@ fun ProfileAndSharingScreen(
             onImportStatement(uri, importAccountName) { count ->
                 Toast.makeText(
                     context,
-                    "Importados $count lançamentos do extrato para $importAccountName!",
+                    "Importados $count lançamentos para $importAccountName ($activeAccountModeLabel)!",
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -167,19 +190,25 @@ fun ProfileAndSharingScreen(
     }
 
     if (showImportStatementDialog) {
+        val importAccountOptions = remember(isCoupleMode, activeCustomAccounts) {
+            AccountScopeResolver.availableAccountsForMode(
+                isCoupleMode = isCoupleMode,
+                customAccounts = activeCustomAccounts
+            )
+        }
         AlertDialog(
             onDismissRequest = { showImportStatementDialog = false },
-            title = { Text("Importar Extrato Bancário (CSV / OFX)") },
+            title = { Text("Importar Extrato ($activeAccountModeLabel)") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Selecione a Conta/Banco de origem e escolha o arquivo .CSV ou .OFX exportado pelo app do seu banco. O FinancIA categorizará todos os lançamentos automaticamente!",
+                        text = "Os lançamentos do arquivo .CSV ou .OFX serão salvos exclusivamente na $activeAccountModeLabel, sem misturar com a outra conta.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     FinancIADropdownField(
                         label = "Conta / Banco do Extrato",
                         selectedValue = importAccountName,
-                        options = (BankAccountOption.entries.map { it.label } + profileConfig.customAccounts).distinct(),
+                        options = importAccountOptions,
                         onOptionSelected = { importAccountName = it }
                     )
                 }
@@ -209,17 +238,25 @@ fun ProfileAndSharingScreen(
     var selectedCurrencyLabel by remember(profileConfig.currencyCode) {
         mutableStateOf(AppCurrency.fromCode(profileConfig.currencyCode).label)
     }
-    var baseSalaryText by remember(profileConfig.baseSalary) {
-        mutableStateOf(if (profileConfig.baseSalary > 0) profileConfig.baseSalary.toString() else "")
+    val effectiveOwnerIncome = if (coupleSplitConfig.ownerIncome > 0.0) coupleSplitConfig.ownerIncome else profileConfig.baseSalary
+    val effectivePartnerIncome = if (coupleSplitConfig.partnerIncome > 0.0) coupleSplitConfig.partnerIncome else profileConfig.partnerSalary
+    val effectiveSplitMode = if (isCoupleMode && coupleSplitConfig.splitMode.isNotBlank()) {
+        coupleSplitConfig.splitMode
+    } else {
+        profileConfig.coupleSplitMode
     }
-    var partnerSalaryText by remember(profileConfig.partnerSalary) {
-        mutableStateOf(if (profileConfig.partnerSalary > 0) profileConfig.partnerSalary.toString() else "")
+
+    var baseSalaryText by remember(effectiveOwnerIncome) {
+        mutableStateOf(if (effectiveOwnerIncome > 0) effectiveOwnerIncome.toString() else "")
+    }
+    var partnerSalaryText by remember(effectivePartnerIncome) {
+        mutableStateOf(if (effectivePartnerIncome > 0) effectivePartnerIncome.toString() else "")
     }
     var payDayText by remember(profileConfig.payDay) {
         mutableStateOf(profileConfig.payDay.toString())
     }
-    var selectedSplitOption by remember(profileConfig.coupleSplitMode) {
-        val isProp = profileConfig.coupleSplitMode == CoupleSplitMode.PROPORTIONAL.name
+    var selectedSplitOption by remember(effectiveSplitMode) {
+        val isProp = effectiveSplitMode == CoupleSplitMode.PROPORTIONAL.name
         mutableStateOf(if (isProp) "Proporcional" else "50% / 50%")
     }
 
@@ -239,18 +276,23 @@ fun ProfileAndSharingScreen(
     }
 
     // Cálculo Automático de Divisão de Despesas do Casal (50/50 vs. Proporcional à Renda)
-    val totalMonthExpenses = remember(monthTransactions) {
-        monthTransactions.filter { !it.isIncome }.sumOf { it.amount }
+    // Calculado EXCLUSIVAMENTE quando o Modo Casal estiver ativo — nunca usa despesas pessoais!
+    val totalMonthExpenses = remember(monthTransactions, isCoupleMode) {
+        if (isCoupleMode) monthTransactions.filter { !it.isIncome }.sumOf { it.amount } else 0.0
     }
-    val expensesByAuthor = remember(monthTransactions) {
-        monthTransactions
-            .filter { !it.isIncome }
-            .groupBy { it.authorName.ifBlank { profileConfig.displayName } }
-            .mapValues { (_, list) -> list.sumOf { it.amount } }
+    val expensesByAuthor = remember(monthTransactions, isCoupleMode) {
+        if (!isCoupleMode) {
+            emptyMap()
+        } else {
+            monthTransactions
+                .filter { !it.isIncome }
+                .groupBy { it.authorName.ifBlank { profileConfig.displayName } }
+                .mapValues { (_, list) -> list.sumOf { it.amount } }
+        }
     }
 
-    val mySalary = baseSalaryText.replace(",", ".").toDoubleOrNull() ?: profileConfig.baseSalary
-    val partnerSalary = partnerSalaryText.replace(",", ".").toDoubleOrNull() ?: profileConfig.partnerSalary
+    val mySalary = baseSalaryText.replace(",", ".").toDoubleOrNull() ?: effectiveOwnerIncome
+    val partnerSalary = partnerSalaryText.replace(",", ".").toDoubleOrNull() ?: effectivePartnerIncome
     val totalHouseholdSalary = mySalary + partnerSalary
 
     val myShareFraction = remember(selectedSplitOption, mySalary, partnerSalary) {
@@ -318,10 +360,10 @@ fun ProfileAndSharingScreen(
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = if (profileConfig.sharedSpaceId.isNotBlank()) {
-                                    "💑 Modo Casal Ativo: ${profileConfig.sharedSpaceId}"
+                                text = if (isCoupleMode) {
+                                    "💑 Conta Casal Ativa • ${profileConfig.sharedSpaceId}"
                                 } else {
-                                    "👤 Modo Individual • ${AppLanguage.fromCode(profileConfig.languageCode).flagEmoji} ${profileConfig.currencyCode}"
+                                    "👤 Conta Pessoal Ativa • ${AppLanguage.fromCode(profileConfig.languageCode).flagEmoji} ${profileConfig.currencyCode}"
                                 },
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
@@ -406,36 +448,6 @@ fun ProfileAndSharingScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-
-                                    Surface(
-                                        onClick = onToggleSharedSpaceView,
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = if (isViewingSharedSpace) Color(0xFFEC4899).copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (isViewingSharedSpace) Color(0xFFEC4899) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
-                                        )
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isViewingSharedSpace) Icons.Default.Favorite else Icons.Default.Person,
-                                                contentDescription = null,
-                                                tint = if (isViewingSharedSpace) Color(0xFFEC4899) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Text(
-                                                text = if (isViewingSharedSpace) "Casal" else "Pessoal",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (isViewingSharedSpace) Color(0xFFEC4899) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1
-                                            )
-                                        }
-                                    }
                                 }
 
                                 Row(
@@ -518,223 +530,286 @@ fun ProfileAndSharingScreen(
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
-                    // Divisão Justa das Contas do Casal (50/50 ou Proporcional à Renda)
-                    Text(
-                        text = "Calculadora de Divisão Justa do Casal",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    Text(
-                        text = "Regra de Divisão das Despesas",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    FinancIASegmentedFilter(
-                        options = listOf("50% / 50%", "Proporcional"),
-                        selectedOption = selectedSplitOption,
-                        onOptionSelected = { selectedSplitOption = it },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Text(
-                        text = if (selectedSplitOption == "Proporcional")
-                            "💡 Proporcional: contribuição baseada na renda de cada um."
-                        else
-                            "💡 50% / 50%: todas as despesas são divididas igualmente ao meio.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FinancIATextField(
-                            value = baseSalaryText,
-                            onValueChange = { baseSalaryText = it },
-                            label = "Minha Renda",
-                            prefixText = "${currency.symbol} ",
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.weight(1f)
+                    // Divisão Justa das Contas do Casal (EXCLUSIVO do Modo Casal — nunca usa dados pessoais!)
+                    if (isCoupleMode) {
+                        Text(
+                            text = "Calculadora de Divisão Justa do Casal",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
                         )
-                        FinancIATextField(
-                            value = partnerSalaryText,
-                            onValueChange = { partnerSalaryText = it },
-                            label = "Renda Parceiro(a)",
-                            prefixText = "${currency.symbol} ",
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.weight(1f)
+
+                        Text(
+                            text = "Regra de Divisão das Despesas da Conta Casal",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
 
-                    if (totalMonthExpenses > 0.0) {
-                        val myTargetContribution = totalMonthExpenses * myShareFraction
-                        val partnerTargetContribution = totalMonthExpenses * partnerShareFraction
-                        val myPct = (myShareFraction * 100).toInt()
-                        val partnerPct = 100 - myPct
-
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                            ),
-                            shape = RoundedCornerShape(14.dp),
+                        FinancIASegmentedFilter(
+                            options = listOf("50% / 50%", "Proporcional"),
+                            selectedOption = selectedSplitOption,
+                            onOptionSelected = { selectedSplitOption = it },
                             modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Text(
+                            text = if (selectedSplitOption == "Proporcional")
+                                "💡 Proporcional: contribuição baseada na renda de cada um."
+                            else
+                                "💡 50% / 50%: todas as despesas da Conta Casal são divididas igualmente ao meio.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "Total de Despesas do Mês: ${currencyFormatter.format(totalMonthExpenses)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Surface(
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
-                                    ) {
-                                        Column(modifier = Modifier.padding(8.dp)) {
-                                            Text(
-                                                text = "Sua parte ($myPct%)",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                fontWeight = FontWeight.Medium,
-                                                maxLines = 1
-                                            )
-                                            Text(
-                                                text = currencyFormatter.format(myTargetContribution),
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
+                            FinancIATextField(
+                                value = baseSalaryText,
+                                onValueChange = { baseSalaryText = it },
+                                label = "Minha Renda",
+                                prefixText = "${currency.symbol} ",
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.weight(1f)
+                            )
+                            FinancIATextField(
+                                value = partnerSalaryText,
+                                onValueChange = { partnerSalaryText = it },
+                                label = "Renda Parceiro(a)",
+                                prefixText = "${currency.symbol} ",
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
 
-                                    Surface(
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = Color(0xFFEC4899).copy(alpha = 0.1f)
-                                    ) {
-                                        Column(modifier = Modifier.padding(8.dp)) {
-                                            Text(
-                                                text = "Parceiro(a) ($partnerPct%)",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = Color(0xFFEC4899),
-                                                fontWeight = FontWeight.Medium,
-                                                maxLines = 1
-                                            )
-                                            Text(
-                                                text = currencyFormatter.format(partnerTargetContribution),
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color(0xFFEC4899),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
+                        FinancIASecondaryButton(
+                            text = "Sincronizar Regra & Rendas do Casal",
+                            icon = Icons.Default.Check,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                val chosenSplit = if (selectedSplitOption == "Proporcional") {
+                                    CoupleSplitMode.PROPORTIONAL.name
+                                } else {
+                                    CoupleSplitMode.FIFTY_FIFTY.name
                                 }
+                                val parsedOwner = baseSalaryText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                                val parsedPartner = partnerSalaryText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                                onSaveCoupleSplitConfig(
+                                    CoupleSplitConfig(
+                                        splitMode = chosenSplit,
+                                        ownerIncome = parsedOwner,
+                                        partnerIncome = parsedPartner
+                                    )
+                                )
+                                Toast.makeText(
+                                    context,
+                                    "Regra de divisão e rendas sincronizadas para o casal!",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        )
 
-                                if (expensesByAuthor.size >= 1) {
-                                    val breakdownText = expensesByAuthor.entries.joinToString("  |  ") { (author, paid) ->
-                                        "Pago por $author: ${currencyFormatter.format(paid)}"
-                                    }
+                        if (totalMonthExpenses > 0.0) {
+                            val myTargetContribution = totalMonthExpenses * myShareFraction
+                            val partnerTargetContribution = totalMonthExpenses * partnerShareFraction
+                            val myPct = (myShareFraction * 100).toInt()
+                            val partnerPct = 100 - myPct
+
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
                                     Text(
-                                        text = breakdownText,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        text = "Total de Despesas do Casal no Mês: ${currencyFormatter.format(totalMonthExpenses)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold
                                     )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Surface(
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                                        ) {
+                                            Column(modifier = Modifier.padding(8.dp)) {
+                                                Text(
+                                                    text = "Sua parte ($myPct%)",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1
+                                                )
+                                                Text(
+                                                    text = currencyFormatter.format(myTargetContribution),
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
 
-                                    val myDisplay = displayName.ifBlank { profileConfig.displayName }.ifBlank { "Você" }
-                                    val myPaid = expensesByAuthor.entries
-                                        .firstOrNull { it.key.equals(myDisplay, ignoreCase = true) }
-                                        ?.value ?: 0.0
-                                    val partnerEntry = expensesByAuthor.entries
-                                        .firstOrNull { !it.key.equals(myDisplay, ignoreCase = true) }
-                                    val partnerPaid = (totalMonthExpenses - myPaid).coerceAtLeast(0.0)
-                                    val partnerDisplay = partnerEntry?.key ?: "Parceiro(a)"
-
-                                    val settlement = CoupleSettlementCalculator.calculate(
-                                        totalMonthExpenses = totalMonthExpenses,
-                                        myShareFraction = myShareFraction,
-                                        myPaidAmount = myPaid,
-                                        partnerPaidAmount = partnerPaid,
-                                        myName = myDisplay,
-                                        partnerName = partnerDisplay,
-                                        locale = currency.locale
-                                    )
-
-                                    val settlementColor = when (settlement.direction) {
-                                        SettlementDirection.BALANCED -> IncomeGreen
-                                        SettlementDirection.PARTNER_OWES_ME -> MaterialTheme.colorScheme.primary
-                                        SettlementDirection.I_OWE_PARTNER -> Color(0xFFEC4899)
+                                        Surface(
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = Color(0xFFEC4899).copy(alpha = 0.1f)
+                                        ) {
+                                            Column(modifier = Modifier.padding(8.dp)) {
+                                                Text(
+                                                    text = "Parceiro(a) ($partnerPct%)",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color(0xFFEC4899),
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1
+                                                )
+                                                Text(
+                                                    text = currencyFormatter.format(partnerTargetContribution),
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFFEC4899),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
                                     }
 
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = settlementColor.copy(alpha = 0.14f),
-                                        border = BorderStroke(1.dp, settlementColor.copy(alpha = 0.4f)),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    if (expensesByAuthor.size >= 1) {
+                                        val breakdownText = expensesByAuthor.entries.joinToString("  |  ") { (author, paid) ->
+                                            "Pago por $author: ${currencyFormatter.format(paid)}"
+                                        }
+                                        Text(
+                                            text = breakdownText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+
+                                        val myDisplay = displayName.ifBlank { profileConfig.displayName }.ifBlank { "Você" }
+                                        val myPaid = expensesByAuthor.entries
+                                            .firstOrNull { it.key.equals(myDisplay, ignoreCase = true) }
+                                            ?.value ?: 0.0
+                                        val partnerEntry = expensesByAuthor.entries
+                                            .firstOrNull { !it.key.equals(myDisplay, ignoreCase = true) }
+                                        val partnerPaid = (totalMonthExpenses - myPaid).coerceAtLeast(0.0)
+                                        val partnerDisplay = partnerEntry?.key ?: "Parceiro(a)"
+
+                                        val settlement = CoupleSettlementCalculator.calculate(
+                                            totalMonthExpenses = totalMonthExpenses,
+                                            myShareFraction = myShareFraction,
+                                            myPaidAmount = myPaid,
+                                            partnerPaidAmount = partnerPaid,
+                                            myName = myDisplay,
+                                            partnerName = partnerDisplay,
+                                            locale = currency.locale
+                                        )
+
+                                        val settlementColor = when (settlement.direction) {
+                                            SettlementDirection.BALANCED -> IncomeGreen
+                                            SettlementDirection.PARTNER_OWES_ME -> MaterialTheme.colorScheme.primary
+                                            SettlementDirection.I_OWE_PARTNER -> Color(0xFFEC4899)
+                                        }
+
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = settlementColor.copy(alpha = 0.14f),
+                                            border = BorderStroke(1.dp, settlementColor.copy(alpha = 0.4f)),
+                                            modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Text(
-                                                text = "⚖️ Acerto Automático do Mês",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = settlementColor
-                                            )
-                                            Text(
-                                                text = settlement.summaryMessage,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                            FinancIASecondaryButton(
-                                                text = "Enviar Acerto no WhatsApp",
-                                                icon = Icons.Default.Share,
-                                                modifier = Modifier.fillMaxWidth(),
-                                                onClick = {
-                                                    val msg = CoupleSettlementCalculator.buildWhatsAppMessage(
-                                                        result = settlement,
-                                                        totalMonthExpenses = totalMonthExpenses,
-                                                        splitModeLabel = selectedSplitOption,
-                                                        locale = currency.locale
-                                                    )
-                                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                                        type = "text/plain"
-                                                        putExtra(Intent.EXTRA_TEXT, msg)
-                                                    }
-                                                    context.startActivity(
-                                                        Intent.createChooser(sendIntent, "Enviar acerto do casal").apply {
-                                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            Column(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "⚖️ Acerto Automático do Mês (Casal)",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = settlementColor
+                                                )
+                                                Text(
+                                                    text = settlement.summaryMessage,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                                FinancIASecondaryButton(
+                                                    text = "Enviar Acerto no WhatsApp",
+                                                    icon = Icons.Default.Share,
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    onClick = {
+                                                        val msg = CoupleSettlementCalculator.buildWhatsAppMessage(
+                                                            result = settlement,
+                                                            totalMonthExpenses = totalMonthExpenses,
+                                                            splitModeLabel = selectedSplitOption,
+                                                            locale = currency.locale
+                                                        )
+                                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                                            type = "text/plain"
+                                                            putExtra(Intent.EXTRA_TEXT, msg)
                                                         }
-                                                    )
-                                                }
-                                            )
+                                                        context.startActivity(
+                                                            Intent.createChooser(sendIntent, "Enviar acerto do casal").apply {
+                                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                            }
+                                                        )
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    FinancIAPrimaryButton(
-                        text = "Reunião de Casal com Gemini IA",
-                        icon = Icons.Default.AutoAwesome,
-                        isAiStyle = true,
-                        onClick = onRunCoupleAiMeeting
-                    )
+                        FinancIAPrimaryButton(
+                            text = "Reunião de Casal com Gemini IA",
+                            icon = Icons.Default.AutoAwesome,
+                            isAiStyle = true,
+                            onClick = onRunCoupleAiMeeting
+                        )
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "🔒 Contas 100% Separadas",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (profileConfig.sharedSpaceId.isNotBlank()) {
+                                        "Você está na Conta Pessoal. A Calculadora de Divisão Justa e a Reunião de Casal só aparecem quando você alternar para a Conta Casal, garantindo que seus itens pessoais nunca se misturem."
+                                    } else {
+                                        "Ao criar ou conectar um código de casal acima, a Conta Casal funcionará de forma 100% independente da sua Conta Pessoal."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (profileConfig.sharedSpaceId.isNotBlank()) {
+                                    FinancIASecondaryButton(
+                                        text = "Alternar para Conta Casal",
+                                        icon = Icons.Default.Favorite,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = { onSetSharedCoupleView(true) }
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -857,14 +932,22 @@ fun ProfileAndSharingScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Contas Bancárias & Categorias Personalizadas",
+                            text = if (isCoupleMode) {
+                                "Contas & Categorias da Conta Casal"
+                            } else {
+                                "Contas & Categorias da Conta Pessoal"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                     }
 
                     Text(
-                        text = "Adicione contas personalizadas (ex: 'Nubank Esposa', 'Cartão XP', 'Cofre Casal') para aparecerem nas caixas de seleção:",
+                        text = if (isCoupleMode) {
+                            "Itens salvos aqui aparecem apenas na Conta Casal (não aparecem na sua Conta Pessoal):"
+                        } else {
+                            "Itens salvos aqui aparecem apenas na sua Conta Pessoal (não aparecem na Conta Casal):"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -885,20 +968,20 @@ fun ProfileAndSharingScreen(
                             icon = Icons.Default.Add,
                             enabled = newCustomAccountInput.isNotBlank(),
                             onClick = {
-                                val updatedList = (profileConfig.customAccounts + newCustomAccountInput.trim()).distinct()
-                                onSaveProfile(profileConfig.copy(customAccounts = updatedList))
+                                val updatedList = (activeCustomAccounts + newCustomAccountInput.trim()).distinct()
+                                onSaveCustomAccounts(updatedList)
                                 newCustomAccountInput = ""
                             }
                         )
                     }
 
-                    if (profileConfig.customAccounts.isNotEmpty()) {
+                    if (activeCustomAccounts.isNotEmpty()) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            profileConfig.customAccounts.forEach { acc ->
+                            activeCustomAccounts.forEach { acc ->
                                 AssistChip(
                                     onClick = {
-                                        val next = profileConfig.customAccounts - acc
-                                        onSaveProfile(profileConfig.copy(customAccounts = next))
+                                        val next = activeCustomAccounts - acc
+                                        onSaveCustomAccounts(next)
                                     },
                                     label = { Text("$acc ✕", style = MaterialTheme.typography.labelSmall) }
                                 )
@@ -922,20 +1005,20 @@ fun ProfileAndSharingScreen(
                             icon = Icons.Default.Add,
                             enabled = newCustomCategoryInput.isNotBlank(),
                             onClick = {
-                                val updatedList = (profileConfig.customCategories + newCustomCategoryInput.trim()).distinct()
-                                onSaveProfile(profileConfig.copy(customCategories = updatedList))
+                                val updatedList = (activeCustomCategories + newCustomCategoryInput.trim()).distinct()
+                                onSaveCustomCategories(updatedList)
                                 newCustomCategoryInput = ""
                             }
                         )
                     }
 
-                    if (profileConfig.customCategories.isNotEmpty()) {
+                    if (activeCustomCategories.isNotEmpty()) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            profileConfig.customCategories.forEach { cat ->
+                            activeCustomCategories.forEach { cat ->
                                 AssistChip(
                                     onClick = {
-                                        val next = profileConfig.customCategories - cat
-                                        onSaveProfile(profileConfig.copy(customCategories = next))
+                                        val next = activeCustomCategories - cat
+                                        onSaveCustomCategories(next)
                                     },
                                     label = { Text("$cat ✕", style = MaterialTheme.typography.labelSmall) }
                                 )
@@ -1057,13 +1140,13 @@ fun ProfileAndSharingScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Relatórios & Extratos Bancários",
+                        text = "Relatórios & Extratos ($activeAccountModeLabel)",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
 
                     Text(
-                        text = "Exporte o período atual ($currentMonthLabel) em PDF ou planilha CSV, ou importe extratos do seu banco (.CSV / .OFX).",
+                        text = "Exporte apenas os dados da $activeAccountModeLabel ($currentMonthLabel) em PDF ou CSV, ou importe extratos (.CSV / .OFX) diretamente para ela.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1072,6 +1155,7 @@ fun ProfileAndSharingScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        val exportPeriodLabel = "$currentMonthLabel • ${if (isCoupleMode) "Casal" else "Pessoal"}"
                         FinancIASecondaryButton(
                             text = "Exportar PDF",
                             icon = Icons.Default.PictureAsPdf,
@@ -1079,7 +1163,7 @@ fun ProfileAndSharingScreen(
                             onClick = {
                                 PdfReportExporter.exportAndSharePdf(
                                     context = context,
-                                    periodLabel = currentMonthLabel,
+                                    periodLabel = exportPeriodLabel,
                                     transactions = monthTransactions,
                                     fixedBills = fixedBills,
                                     loans = loans
@@ -1095,7 +1179,38 @@ fun ProfileAndSharingScreen(
                                 CsvReportExporter.exportAndShareCsv(
                                     context = context,
                                     transactions = monthTransactions,
-                                    periodLabel = currentMonthLabel
+                                    periodLabel = exportPeriodLabel
+                                )
+                            }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FinancIASecondaryButton(
+                            text = "PDF Anual $selectedYear",
+                            icon = Icons.Default.PictureAsPdf,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                PdfReportExporter.exportAndShareAnnualPdf(
+                                    context = context,
+                                    annualSummary = annualSummary,
+                                    accountModeLabel = activeAccountModeLabel
+                                )
+                            }
+                        )
+
+                        FinancIASecondaryButton(
+                            text = "CSV Anual $selectedYear",
+                            icon = Icons.Default.FileDownload,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                CsvReportExporter.exportAndShareAnnualCsv(
+                                    context = context,
+                                    annualSummary = annualSummary,
+                                    accountModeLabel = activeAccountModeLabel
                                 )
                             }
                         )
@@ -1260,8 +1375,8 @@ fun ProfileAndSharingScreen(
                             Column {
                                 Text("Captura Automática de Notificações Bancárias", fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    if (isNotificationAccessEnabled) "Ativa (Nubank, Inter, Itaú...)"
-                                    else "Toque para autorizar leitura de Pix e Cartões",
+                                    if (isNotificationAccessEnabled) "Ativa • Salva somente na Conta Pessoal"
+                                    else "Toque para autorizar (salva somente na Conta Pessoal)",
                                     style = MaterialTheme.typography.labelSmall
                                 )
                             }

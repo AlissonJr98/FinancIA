@@ -5,6 +5,15 @@ import java.text.DateFormatSymbols
 import java.util.Calendar
 import java.util.Locale
 
+data class AnnualMonthRow(
+    val monthIndex: Int,
+    val monthLabel: String,
+    val income: Double,
+    val expense: Double
+) {
+    val balance: Double get() = income - expense
+}
+
 data class AnnualSummary(
     val year: Int,
     val totalIncome: Double,
@@ -16,7 +25,8 @@ data class AnnualSummary(
     val bestSavingMonthAmount: Double,
     val highestExpenseMonthLabel: String?,
     val highestExpenseMonthAmount: Double,
-    val topCategories: List<Pair<String, Double>>
+    val topCategories: List<Pair<String, Double>>,
+    val monthlyRows: List<AnnualMonthRow> = emptyList()
 )
 
 /**
@@ -75,6 +85,20 @@ object AnnualSummaryCalculator {
             .take(5)
             .map { it.key to it.value }
 
+        val monthlyRows = (0..11).map { monthIdx ->
+            val list = byMonth[monthIdx].orEmpty()
+            val mIncome = list.filter { it.isIncome }.sumOf { it.amount }
+            val mExpense = list.filter { !it.isIncome }.sumOf { it.amount }
+            val mLabel = (monthsNames.getOrNull(monthIdx) ?: "")
+                .replaceFirstChar { it.titlecase(ptBr) }
+            AnnualMonthRow(
+                monthIndex = monthIdx,
+                monthLabel = mLabel,
+                income = mIncome,
+                expense = mExpense
+            )
+        }
+
         return AnnualSummary(
             year = year,
             totalIncome = totalIncome,
@@ -86,7 +110,8 @@ object AnnualSummaryCalculator {
             bestSavingMonthAmount = bestMonth?.second ?: 0.0,
             highestExpenseMonthLabel = worstExpenseMonth?.first,
             highestExpenseMonthAmount = worstExpenseMonth?.second ?: 0.0,
-            topCategories = topCategories
+            topCategories = topCategories,
+            monthlyRows = monthlyRows
         )
     }
 }

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import com.financia.app.core.util.AccountScopeResolver
 import com.financia.app.data.model.FinancialTransaction
 import com.financia.app.data.model.TransactionType
 import com.financia.app.data.repository.AiFinancialRepository
@@ -112,12 +113,15 @@ class BankNotificationService : NotificationListenerService() {
                     },
                     category = extracted.category,
                     paymentMethod = extracted.paymentMethod,
+                    accountName = AccountScopeResolver.sanitizeAccountForMode(extracted.accountName, isCoupleMode = false),
                     notes = "Capturado automaticamente da notificação: \"$fullMessage\"".take(500),
                     createdByAi = true,
                     isRecurring = extracted.isRecurring,
                     installmentCount = extracted.installmentCount.coerceIn(1, 48)
                 )
-                transactionRepository.addTransaction(tx)
+                // Notificações bancárias automáticas do celular vão sempre apenas para a Conta Pessoal ("")
+                // para nunca misturar gastos individuais dentro da Conta Casal.
+                transactionRepository.addTransaction(tx, sharedSpaceId = "")
             }
         }
     }

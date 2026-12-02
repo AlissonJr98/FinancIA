@@ -1,7 +1,7 @@
 {
-  "versionCode": 17,
-  "versionName": "2.0.1",
-  "title": "FinancIA v2.0.1 — Nova Logo Oficial & Tela de Login Redesenhada (Black & Gold)",
-  "notes": "• Nova Identidade Visual & Ícone do App: nova logo oficial FinancIA aplicada como ícone adaptativo Android e em todas as densidades de tela\n• Tela de Login Redesenhada: visual exclusivo Black & Ouro Champagne combinando com a nova logo, com gradiente metálico, halo luminoso e botão de mostrar/ocultar senha\n• Tela Biométrica Alinhada: nova logo oficial integrada à tela de desbloqueio por digital",
-  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.1/FinancIA.apk"
+  "versionCode": 18,
+  "versionName": "2.0.2",
+  "title": "FinancIA v2.0.2 — Contas Pessoal e Casal 100% Separadas + Melhorias",
+  "notes": "• Separação 100% entre Conta Pessoal e Conta Casal: lançamentos, cartões, contas fixas, empréstimos, metas, orçamento mensal, limites por categoria, contas/categorias personalizadas, chat IA, alertas e widget agora são totalmente independentes e nunca se misturam\n• Seletor Fixo no Topo: barra limpa [Conta Pessoal | Conta Casal] em todas as abas (sem botões duplicados)\n• Mover Lançamento entre Contas: corrija em 1 toque um item lançado na conta errada pelo modal de edição\n• Regra do Casal Sincronizada: divisão 50/50 ou proporcional e rendas sincronizadas em tempo real entre os dois celulares\n• Tema Carvão & Ouro Oficial: paleta alinhada às cores exatas da nova logo do app\n• Lançamentos Frequentes em 1 Toque: sugestões automáticas dos seus gastos mais repetidos em Lançar IA\n• Encerrar Recorrência sem Apagar Histórico: pause assinaturas a partir do mês atual mantendo meses anteriores\n• Exportação do Balanço Anual (PDF & CSV) nas Configurações + alertas de vencimento de faturas de cartão",
+  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.2/FinancIA.apk"
 }

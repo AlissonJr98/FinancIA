@@ -14,7 +14,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.launch
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.Surface
+import com.financia.app.core.util.AccountScopeResolver
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -73,6 +78,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.financia.app.core.util.BoletoBarcodeParser
 import com.financia.app.core.util.CreditCardInvoiceCalculator
+import com.financia.app.core.util.FrequentExpenseTemplate
 import com.financia.app.core.util.SmartEntryParser
 import com.financia.app.data.model.AiExtractedTransaction
 import com.financia.app.data.model.BankAccountOption
@@ -96,6 +102,9 @@ fun SmartEntryScreen(
     customAccounts: List<String> = emptyList(),
     customCategories: List<String> = emptyList(),
     creditCards: List<CreditCardItem> = emptyList(),
+    frequentTemplates: List<FrequentExpenseTemplate> = emptyList(),
+    isCoupleMode: Boolean = false,
+    sharedSpaceId: String = "",
     onAnalyzeText: (String) -> Unit,
     onAnalyzeReceiptBitmap: (Bitmap) -> Unit,
     onAutoCategorize: (String, (TransactionCategory) -> Unit) -> Unit,
@@ -123,7 +132,11 @@ fun SmartEntryScreen(
     var isIncome by remember { mutableStateOf(false) }
     var selectedCategory by remember { mutableStateOf(TransactionCategory.ALIMENTACAO.label) }
     var selectedPayment by remember { mutableStateOf("Pix") }
-    var selectedAccount by remember { mutableStateOf(BankAccountOption.NUBANK.label) }
+    var selectedAccount by remember(isCoupleMode) {
+        mutableStateOf(
+            if (isCoupleMode) BankAccountOption.CONTA_CASAL.label else BankAccountOption.NUBANK.label
+        )
+    }
     var selectedTimestamp by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var notes by remember { mutableStateOf("") }
     var selectedNature by remember { mutableStateOf(ExpenseNature.VARIABLE) }
@@ -202,11 +215,15 @@ fun SmartEntryScreen(
     }
 
     val categoryOptions = remember(customCategories) {
-        (TransactionCategory.entries.map { it.label } + customCategories).distinct()
+        AccountScopeResolver.availableCategoriesForMode(customCategories)
     }
     val natureOptions = remember { ExpenseNature.entries.map { it.label } }
-    val bankAccountOptions = remember(customAccounts, creditCards) {
-        (creditCards.map { it.name } + BankAccountOption.entries.map { it.label } + customAccounts).distinct()
+    val bankAccountOptions = remember(isCoupleMode, customAccounts, creditCards) {
+        AccountScopeResolver.availableAccountsForMode(
+            isCoupleMode = isCoupleMode,
+            creditCards = creditCards,
+            customAccounts = customAccounts
+        )
     }
     val paymentMethods = remember { listOf("Pix", "Cartão de Crédito", "Cartão de Débito", "Boleto", "Dinheiro") }
     val installmentDropdownOptions = remember {
@@ -257,9 +274,13 @@ fun SmartEntryScreen(
                     selectedAccount = matchedCard
                 }
             } else if (pendingAiDraft.accountName.isNotBlank()) {
+                val sanitized = AccountScopeResolver.sanitizeAccountForMode(
+                    pendingAiDraft.accountName,
+                    isCoupleMode
+                )
                 val resolvedAccount = bankAccountOptions.firstOrNull {
-                    it.equals(pendingAiDraft.accountName, ignoreCase = true)
-                } ?: pendingAiDraft.accountName
+                    it.equals(sanitized, ignoreCase = true)
+                } ?: sanitized
                 selectedAccount = resolvedAccount
             }
             notes = pendingAiDraft.notes
@@ -317,6 +338,40 @@ fun SmartEntryScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // Indicador explícito da Conta de Destino (Pessoal vs. Casal)
+        val destinationAccent = if (isCoupleMode) Color(0xFFEC4899) else MaterialTheme.colorScheme.primary
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = destinationAccent.copy(alpha = 0.12f),
+            border = BorderStroke(1.dp, destinationAccent.copy(alpha = 0.4f))
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = if (isCoupleMode) Icons.Default.Favorite else Icons.Default.Person,
+                    contentDescription = null,
+                    tint = destinationAccent,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = if (isCoupleMode) {
+                        "Lançando na Conta Casal ($sharedSpaceId) • separado da Pessoal"
+                    } else {
+                        "Lançando na Conta Pessoal • exclusivo seu"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = destinationAccent
+                )
+            }
+        }
+
         // Bloco 1: Entrada Inteligente com Gemini IA
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -488,6 +543,58 @@ fun SmartEntryScreen(
                     fontWeight = FontWeight.Bold
                 )
 
+                if (frequentTemplates.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "⚡ Repetir gasto frequente (${if (isCoupleMode) "Casal" else "Pessoal"})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            frequentTemplates.forEach { tpl ->
+                                val amtLabel = if (tpl.amount % 1.0 == 0.0) {
+                                    "R$ ${tpl.amount.toInt()}"
+                                } else {
+                                    "R$ ${String.format(Locale("pt", "BR"), "%.2f", tpl.amount)}"
+                                }
+                                AssistChip(
+                                    onClick = {
+                                        title = tpl.title
+                                        amountText = if (tpl.amount % 1.0 == 0.0) {
+                                            tpl.amount.toInt().toString()
+                                        } else {
+                                            String.format(Locale.US, "%.2f", tpl.amount)
+                                        }
+                                        isIncome = false
+                                        selectedCategory = tpl.category
+                                        selectedPayment = tpl.paymentMethod
+                                        selectedAccount = AccountScopeResolver.sanitizeAccountForMode(
+                                            tpl.accountName,
+                                            isCoupleMode
+                                        )
+                                        userManuallyPickedCategory = true
+                                        isCategoryAutoDetected = false
+                                    },
+                                    label = {
+                                        Text(
+                                            text = "${tpl.title} • $amtLabel",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     SegmentedButton(
                         selected = !isIncome,
@@ -592,7 +699,15 @@ fun SmartEntryScreen(
                                 amountText = if (half % 1.0 == 0.0) half.toInt().toString() else String.format(Locale.US, "%.2f", half)
                             }
                         },
-                        label = { Text("÷ 2 (Casal)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
+                        label = {
+                            Text(
+                                text = if (isCoupleMode) "÷ 2 (Casal)" else "÷ 2",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     )
 
                     AssistChip(

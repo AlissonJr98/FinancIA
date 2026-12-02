@@ -34,6 +34,12 @@ enum class CoupleSplitMode(val label: String) {
     PROPORTIONAL("Proporcional à Renda de Cada Um")
 }
 
+data class CoupleSplitConfig(
+    val splitMode: String = CoupleSplitMode.FIFTY_FIFTY.name,
+    val ownerIncome: Double = 0.0,
+    val partnerIncome: Double = 0.0
+)
+
 data class UserProfileConfig(
     val displayName: String = "Alisson",
     val email: String = "",
@@ -155,6 +161,7 @@ data class FinancialTransaction(
     val notes: String = "",
     val createdByAi: Boolean = false,
     val isRecurring: Boolean = false,
+    val recurrenceEndTimestamp: Long = 0L,
     val installmentCount: Int = 1,
     val installmentIndex: Int = 1,
     val expenseNature: String = ExpenseNature.VARIABLE.name,
@@ -196,6 +203,7 @@ data class FinancialTransaction(
             "createdAt" to createdAt
         )
         if (id.isNotBlank()) map["id"] = id.take(128)
+        if (recurrenceEndTimestamp > 0L) map["recurrenceEndTimestamp"] = recurrenceEndTimestamp
         if (fixedBillId.isNotBlank()) map["fixedBillId"] = fixedBillId.take(128)
         if (loanId.isNotBlank()) map["loanId"] = loanId.take(128)
         if (authorName.isNotBlank()) map["authorName"] = authorName.take(120)

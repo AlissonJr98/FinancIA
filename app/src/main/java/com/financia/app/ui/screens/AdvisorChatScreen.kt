@@ -50,6 +50,8 @@ import com.financia.app.ui.theme.AiPurple
 fun AdvisorChatScreen(
     messages: List<ChatMessage>,
     isThinking: Boolean,
+    isCoupleMode: Boolean = false,
+    sharedSpaceId: String = "",
     onSendMessage: (String) -> Unit,
     onClearChat: () -> Unit
 ) {
@@ -97,12 +99,20 @@ fun AdvisorChatScreen(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Consultor & Agente FinancIA (Gemini)",
+                        text = if (isCoupleMode) {
+                            "Consultor IA • Conta Casal ($sharedSpaceId)"
+                        } else {
+                            "Consultor IA • Conta Pessoal"
+                        },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Tira dúvidas, analisa orçamento e lança gastos direto pelo chat!",
+                        text = if (isCoupleMode) {
+                            "Analisa e lança gastos apenas na Conta Casal (histórico separado)."
+                        } else {
+                            "Analisa e lança gastos apenas na sua Conta Pessoal."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

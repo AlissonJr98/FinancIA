@@ -34,11 +34,13 @@ class FinancIAWidgetProvider : AppWidgetProvider() {
             context: Context,
             balance: Double,
             income: Double,
-            expense: Double
+            expense: Double,
+            isCoupleMode: Boolean = false
         ) {
             val brl = NumberFormat.getCurrencyInstance(Locale("pt", "BR"))
             val balanceText = brl.format(balance)
-            val subText = "Rec: ${brl.format(income)} • Desp: ${brl.format(expense)}"
+            val modePrefix = if (isCoupleMode) "💑 Casal" else "👤 Pessoal"
+            val subText = "$modePrefix • Rec: ${brl.format(income)} • Desp: ${brl.format(expense)}"
 
             context.getSharedPreferences(PREFS_WIDGET, Context.MODE_PRIVATE)
                 .edit()

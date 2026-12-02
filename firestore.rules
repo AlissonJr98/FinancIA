@@ -40,6 +40,7 @@ rules_version = '2';
 //   - createdByAi: bool (optional) - Whether transaction was created via AI assistant
 //   - createdAt: number or timestamp (optional, immutable if present) - Creation timestamp
 //   - isRecurring: bool (optional) - Whether transaction repeats monthly
+//   - recurrenceEndTimestamp: number (optional, int or float) - Optional end date epoch ms after which a recurring transaction stops repeating
 //   - installmentCount: int (optional, 1..480) - Total number of installments
 //   - installmentIndex: int (optional, 1..480) - Current installment index (1-based)
 //   - expenseNature: string (optional, enum: ['FIXED', 'VARIABLE', 'DEBT']) - Expense classification
@@ -155,6 +156,10 @@ rules_version = '2';
 //   - splitMode: string (optional, <= 30 chars) - Split mode ('FIFTY_FIFTY' or 'PROPORTIONAL')
 //   - ownerIncome: number (optional, >= 0) - Creator monthly income for proportional split
 //   - partnerIncome: number (optional, >= 0) - Partner monthly income for proportional split
+//   - monthlyBudget: number (optional, >= 0) - Couple-mode monthly budget goal
+//   - categoryBudgets: map (optional, <= 30 entries) - Couple-mode map of category name to number budget limit
+//   - customAccounts: list (optional, <= 30 items) - Couple-mode custom bank/wallet account names
+//   - customCategories: list (optional, <= 30 items) - Couple-mode custom transaction categories
 //   - updatedAt: number or timestamp (optional) - Last modification timestamp
 //   - createdAt: number or timestamp (optional) - Creation timestamp
 //
@@ -270,6 +275,7 @@ service cloud.firestore {
       let allowedFields = [
         'spaceId', 'spaceName', 'ownerUid', 'ownerName', 'partnerName',
         'memberUids', 'splitMode', 'ownerIncome', 'partnerIncome',
+        'monthlyBudget', 'categoryBudgets', 'customAccounts', 'customCategories',
         'updatedAt', 'createdAt'
       ];
       return hasOnlyAllowedFields(allowedFields) &&
@@ -283,6 +289,10 @@ service cloud.firestore {
         isValidOptionalString('splitMode', 0, 30) &&
         (!('ownerIncome' in data) || (data.ownerIncome is number && data.ownerIncome >= 0)) &&
         (!('partnerIncome' in data) || (data.partnerIncome is number && data.partnerIncome >= 0)) &&
+        (!('monthlyBudget' in data) || (data.monthlyBudget is number && data.monthlyBudget >= 0)) &&
+        (!('categoryBudgets' in data) || (data.categoryBudgets is map && data.categoryBudgets.size() <= 30)) &&
+        (!('customAccounts' in data) || (data.customAccounts is list && data.customAccounts.size() <= 30)) &&
+        (!('customCategories' in data) || (data.customCategories is list && data.customCategories.size() <= 30)) &&
         (!('updatedAt' in data) || isNumberOrTimestamp(data.updatedAt)) &&
         (!('createdAt' in data) || isNumberOrTimestamp(data.createdAt));
     }
@@ -293,7 +303,7 @@ service cloud.firestore {
       let allowedFields = [
         'title', 'amount', 'type', 'category', 'dateTimestamp',
         'id', 'notes', 'paymentMethod', 'createdByAi', 'createdAt',
-        'isRecurring', 'installmentCount', 'installmentIndex',
+        'isRecurring', 'recurrenceEndTimestamp', 'installmentCount', 'installmentIndex',
         'expenseNature', 'fixedBillId', 'loanId', 'accountName',
         'authorName', 'authorUid'
       ];
@@ -310,6 +320,7 @@ service cloud.firestore {
         (!('createdByAi' in data) || data.createdByAi is bool) &&
         (!('createdAt' in data) || isNumberOrTimestamp(data.createdAt)) &&
         (!('isRecurring' in data) || data.isRecurring is bool) &&
+        (!('recurrenceEndTimestamp' in data) || (data.recurrenceEndTimestamp is int || data.recurrenceEndTimestamp is number)) &&
         (!('installmentCount' in data) || (data.installmentCount is int && data.installmentCount >= 1 && data.installmentCount <= 480)) &&
         (!('installmentIndex' in data) || (data.installmentIndex is int && data.installmentIndex >= 1 && data.installmentIndex <= 480)) &&
         (!('expenseNature' in data) || (data.expenseNature is string && data.expenseNature in ['FIXED', 'VARIABLE', 'DEBT'])) &&

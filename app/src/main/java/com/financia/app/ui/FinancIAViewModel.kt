@@ -8,17 +8,21 @@ import androidx.lifecycle.viewModelScope
 import com.financia.app.core.importer.BankStatementImporter
 import com.financia.app.core.update.AppUpdateInfo
 import com.financia.app.core.update.GitHubUpdateChecker
+import com.financia.app.core.util.AccountScopeResolver
 import com.financia.app.core.util.AnnualSummary
 import com.financia.app.core.util.AnnualSummaryCalculator
 import com.financia.app.core.util.AppPreferences
 import com.financia.app.core.util.CreditCardInvoiceCalculator
 import com.financia.app.core.util.CreditCardMonthlySummary
 import com.financia.app.core.util.DashboardVisibilityConfig
+import com.financia.app.core.util.FrequentExpenseTemplate
 import com.financia.app.core.util.SpendingAlert
 import com.financia.app.core.util.SpendingAnomalyDetector
+import com.financia.app.core.util.TransactionInsightsHelper
 import com.financia.app.data.model.AchievementBadge
 import com.financia.app.data.model.AiExtractedTransaction
 import com.financia.app.data.model.ChatMessage
+import com.financia.app.data.model.CoupleSplitConfig
 import com.financia.app.data.model.CreditCardItem
 import com.financia.app.data.model.ExpenseNature
 import com.financia.app.data.model.FinancialTransaction
@@ -44,8 +48,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -71,6 +78,7 @@ data class FinancIAUiState(
     val isViewingSharedCoupleSpace: Boolean = false,
     val dashboardVisibility: DashboardVisibilityConfig = DashboardVisibilityConfig(),
     val lastDeletedTransaction: FinancialTransaction? = null,
+    val lastDeletedSpaceId: String = "",
     // OTA Update States
     val updateInfo: AppUpdateInfo? = null,
     val showUpdateDialog: Boolean = false,
@@ -115,7 +123,8 @@ class FinancIAViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserProfileConfig())
 
     /**
-     * Resolve o `sharedSpaceId` ativo (se o usuário está conectado a um espaço de casal e com a chave ativada).
+     * Resolve o `sharedSpaceId` ativo (se o usuário está conectado a um espaço de casal e com o modo Casal ativado).
+     * Usa `distinctUntilChanged` + `SharingStarted.Eagerly` para evitar qualquer atraso na troca de conta.
      */
     private val activeSpaceFlow: StateFlow<Pair<String?, String>> = combine(
         currentUser,
@@ -123,18 +132,20 @@ class FinancIAViewModel @Inject constructor(
         _uiState
     ) { user, profile, state ->
         val uid = user?.uid
-        val spaceId = if (state.isViewingSharedCoupleSpace && profile.sharedSpaceId.isNotBlank()) {
-            profile.sharedSpaceId
-        } else {
-            ""
-        }
+        val spaceId = AccountScopeResolver.resolveActiveSpaceId(
+            isViewingSharedCoupleSpace = state.isViewingSharedCoupleSpace,
+            configuredSharedSpaceId = profile.sharedSpaceId
+        )
         uid to spaceId
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null to "")
+    }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null to "")
 
     val allTransactions: StateFlow<List<FinancialTransaction>> = activeSpaceFlow
         .flatMapLatest { (uid, spaceId) ->
             if (uid != null) {
                 transactionRepository.observeTransactions(uid, spaceId)
+                    .onStart { emit(emptyList()) }
             } else {
                 flowOf(emptyList())
             }
@@ -145,22 +156,24 @@ class FinancIAViewModel @Inject constructor(
         allTransactions,
         _uiState
     ) { list, state ->
-        val cal = Calendar.getInstance()
         list.filter { tx ->
-            cal.timeInMillis = tx.dateTimestamp
-            val txMonth = cal.get(Calendar.MONTH)
-            val txYear = cal.get(Calendar.YEAR)
-            (txMonth == state.selectedMonth && txYear == state.selectedYear) ||
-                (tx.isRecurring && (txYear < state.selectedYear || (txYear == state.selectedYear && txMonth <= state.selectedMonth)))
+            TransactionInsightsHelper.isTransactionVisibleInMonth(
+                tx = tx,
+                targetMonth = state.selectedMonth,
+                targetYear = state.selectedYear
+            )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val frequentExpenseTemplates: StateFlow<List<FrequentExpenseTemplate>> = allTransactions
+        .map { list -> TransactionInsightsHelper.computeFrequentTemplates(list, limit = 4) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val sixMonthsHistoryStats: StateFlow<List<MonthlyBarStat>> = combine(
         allTransactions,
         _uiState
     ) { list, state ->
         val shortMonths = DateFormatSymbols(Locale("pt", "BR")).shortMonths
-        val cal = Calendar.getInstance()
         val stats = mutableListOf<MonthlyBarStat>()
 
         for (offset in 5 downTo 0) {
@@ -176,11 +189,11 @@ class FinancIAViewModel @Inject constructor(
                 .replaceFirstChar { it.titlecase(Locale("pt", "BR")) }
 
             val monthTx = list.filter { tx ->
-                cal.timeInMillis = tx.dateTimestamp
-                val txM = cal.get(Calendar.MONTH)
-                val txY = cal.get(Calendar.YEAR)
-                (txM == m && txY == y) ||
-                    (tx.isRecurring && (txY < y || (txY == y && txM <= m)))
+                TransactionInsightsHelper.isTransactionVisibleInMonth(
+                    tx = tx,
+                    targetMonth = m,
+                    targetYear = y
+                )
             }
 
             val income = monthTx.filter { it.isIncome }.sumOf { it.amount }
@@ -203,6 +216,7 @@ class FinancIAViewModel @Inject constructor(
         .flatMapLatest { (uid, spaceId) ->
             if (uid != null) {
                 transactionRepository.observeFixedBills(uid, spaceId)
+                    .onStart { emit(emptyList()) }
             } else {
                 flowOf(emptyList())
             }
@@ -213,6 +227,7 @@ class FinancIAViewModel @Inject constructor(
         .flatMapLatest { (uid, spaceId) ->
             if (uid != null) {
                 transactionRepository.observeLoans(uid, spaceId)
+                    .onStart { emit(emptyList()) }
             } else {
                 flowOf(emptyList())
             }
@@ -223,6 +238,7 @@ class FinancIAViewModel @Inject constructor(
         .flatMapLatest { (uid, spaceId) ->
             if (uid != null) {
                 transactionRepository.observeSavingsGoals(uid, spaceId)
+                    .onStart { emit(emptyList()) }
             } else {
                 flowOf(emptyList())
             }
@@ -233,6 +249,7 @@ class FinancIAViewModel @Inject constructor(
         .flatMapLatest { (uid, spaceId) ->
             if (uid != null) {
                 transactionRepository.observeReceivables(uid, spaceId)
+                    .onStart { emit(emptyList()) }
             } else {
                 flowOf(emptyList())
             }
@@ -243,6 +260,7 @@ class FinancIAViewModel @Inject constructor(
         .flatMapLatest { (uid, spaceId) ->
             if (uid != null) {
                 transactionRepository.observeWishlist(uid, spaceId)
+                    .onStart { emit(emptyList()) }
             } else {
                 flowOf(emptyList())
             }
@@ -253,6 +271,7 @@ class FinancIAViewModel @Inject constructor(
         .flatMapLatest { (uid, spaceId) ->
             if (uid != null) {
                 transactionRepository.observeCreditCards(uid, spaceId)
+                    .onStart { emit(emptyList()) }
             } else {
                 flowOf(emptyList())
             }
@@ -317,25 +336,57 @@ class FinancIAViewModel @Inject constructor(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val monthlyBudget: StateFlow<Double> = currentUser
-        .flatMapLatest { user ->
-            if (user != null) {
-                authRepository.observeMonthlyBudget(user.uid)
+    val monthlyBudget: StateFlow<Double> = activeSpaceFlow
+        .flatMapLatest { (uid, spaceId) ->
+            if (uid != null) {
+                transactionRepository.observeSpaceMonthlyBudget(uid, spaceId)
+                    .onStart { emit(0.0) }
             } else {
                 flowOf(0.0)
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
-    val categoryBudgets: StateFlow<Map<String, Double>> = currentUser
-        .flatMapLatest { user ->
-            if (user != null) {
-                authRepository.observeCategoryBudgets(user.uid)
+    val categoryBudgets: StateFlow<Map<String, Double>> = activeSpaceFlow
+        .flatMapLatest { (uid, spaceId) ->
+            if (uid != null) {
+                transactionRepository.observeSpaceCategoryBudgets(uid, spaceId)
+                    .onStart { emit(emptyMap()) }
             } else {
                 flowOf(emptyMap())
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    private val activeCustomLists: StateFlow<Pair<List<String>, List<String>>> = activeSpaceFlow
+        .flatMapLatest { (uid, spaceId) ->
+            if (uid != null) {
+                transactionRepository.observeSpaceCustomLists(uid, spaceId)
+                    .onStart { emit(emptyList<String>() to emptyList()) }
+            } else {
+                flowOf(emptyList<String>() to emptyList())
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList<String>() to emptyList())
+
+    val activeCustomAccounts: StateFlow<List<String>> = activeCustomLists
+        .map { it.first }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val activeCustomCategories: StateFlow<List<String>> = activeCustomLists
+        .map { it.second }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val coupleSplitConfig: StateFlow<CoupleSplitConfig> = activeSpaceFlow
+        .flatMapLatest { (_, spaceId) ->
+            if (spaceId.isNotBlank()) {
+                transactionRepository.observeCoupleSplitConfig(spaceId)
+                    .onStart { emit(CoupleSplitConfig()) }
+            } else {
+                flowOf(CoupleSplitConfig())
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CoupleSplitConfig())
 
     val futureProjections: StateFlow<List<FutureMonthProjection>> = combine(
         allTransactions,
@@ -445,6 +496,7 @@ class FinancIAViewModel @Inject constructor(
         .flatMapLatest { (uid, spaceId) ->
             if (uid != null) {
                 transactionRepository.observeChatMessages(uid, spaceId)
+                    .onStart { emit(emptyList()) }
             } else {
                 flowOf(emptyList())
             }
@@ -464,7 +516,12 @@ class FinancIAViewModel @Inject constructor(
         }
     }
 
-    private fun currentActiveSpaceId(): String = activeSpaceFlow.value.second
+    private fun currentActiveSpaceId(): String {
+        return AccountScopeResolver.resolveActiveSpaceId(
+            isViewingSharedCoupleSpace = _uiState.value.isViewingSharedCoupleSpace,
+            configuredSharedSpaceId = userProfileConfig.value.sharedSpaceId
+        )
+    }
 
     fun getLastActiveTab(): String = appPreferences.lastActiveTab
 
@@ -477,10 +534,25 @@ class FinancIAViewModel @Inject constructor(
         _uiState.update { it.copy(dashboardVisibility = config) }
     }
 
+    fun setSharedCoupleView(enabled: Boolean) {
+        val canEnable = enabled && userProfileConfig.value.sharedSpaceId.isNotBlank()
+        if (_uiState.value.isViewingSharedCoupleSpace == canEnable) return
+        appPreferences.isViewingSharedCoupleSpace = canEnable
+        _uiState.update {
+            it.copy(
+                isViewingSharedCoupleSpace = canEnable,
+                selectedCategoryFilter = null,
+                searchQuery = "",
+                pendingAiDraft = null,
+                aiStatusMessage = null,
+                lastDeletedTransaction = null,
+                lastDeletedSpaceId = ""
+            )
+        }
+    }
+
     fun toggleSharedCoupleView() {
-        val next = !_uiState.value.isViewingSharedCoupleSpace
-        appPreferences.isViewingSharedCoupleSpace = next
-        _uiState.update { it.copy(isViewingSharedCoupleSpace = next) }
+        setSharedCoupleView(!_uiState.value.isViewingSharedCoupleSpace)
     }
 
     fun saveUserProfileConfig(config: UserProfileConfig) {
@@ -493,7 +565,17 @@ class FinancIAViewModel @Inject constructor(
         viewModelScope.launch {
             transactionRepository.createOrJoinSharedSpace(code, partnerName)
             appPreferences.isViewingSharedCoupleSpace = true
-            _uiState.update { it.copy(isViewingSharedCoupleSpace = true) }
+            _uiState.update {
+                it.copy(
+                    isViewingSharedCoupleSpace = true,
+                    selectedCategoryFilter = null,
+                    searchQuery = "",
+                    pendingAiDraft = null,
+                    aiStatusMessage = null,
+                    lastDeletedTransaction = null,
+                    lastDeletedSpaceId = ""
+                )
+            }
         }
     }
 
@@ -501,7 +583,17 @@ class FinancIAViewModel @Inject constructor(
         viewModelScope.launch {
             transactionRepository.leaveSharedSpace()
             appPreferences.isViewingSharedCoupleSpace = false
-            _uiState.update { it.copy(isViewingSharedCoupleSpace = false) }
+            _uiState.update {
+                it.copy(
+                    isViewingSharedCoupleSpace = false,
+                    selectedCategoryFilter = null,
+                    searchQuery = "",
+                    pendingAiDraft = null,
+                    aiStatusMessage = null,
+                    lastDeletedTransaction = null,
+                    lastDeletedSpaceId = ""
+                )
+            }
         }
     }
 
@@ -530,7 +622,7 @@ class FinancIAViewModel @Inject constructor(
 
     fun saveCreditCard(card: CreditCardItem) {
         viewModelScope.launch {
-            val spaceId = activeSpaceFlow.value.second
+            val spaceId = currentActiveSpaceId()
             val existingBase = if (card.id.isNotBlank()) {
                 rawCreditCards.value.firstOrNull { it.id == card.id }?.currentInvoice
             } else {
@@ -547,14 +639,14 @@ class FinancIAViewModel @Inject constructor(
 
     fun deleteCreditCard(cardId: String) {
         viewModelScope.launch {
-            val spaceId = activeSpaceFlow.value.second
+            val spaceId = currentActiveSpaceId()
             transactionRepository.deleteCreditCard(cardId, spaceId)
         }
     }
 
     fun payCreditCardInvoice(card: CreditCardItem, amountToPay: Double) {
         viewModelScope.launch {
-            val spaceId = activeSpaceFlow.value.second
+            val spaceId = currentActiveSpaceId()
             transactionRepository.payCreditCardInvoice(card, amountToPay, selectedMonthTimestamp(), spaceId)
         }
     }
@@ -720,6 +812,18 @@ class FinancIAViewModel @Inject constructor(
     }
 
     fun signOut() {
+        appPreferences.isViewingSharedCoupleSpace = false
+        _uiState.update {
+            it.copy(
+                isViewingSharedCoupleSpace = false,
+                selectedCategoryFilter = null,
+                searchQuery = "",
+                pendingAiDraft = null,
+                aiStatusMessage = null,
+                lastDeletedTransaction = null,
+                lastDeletedSpaceId = ""
+            )
+        }
         authRepository.signOut()
     }
 
@@ -765,16 +869,67 @@ class FinancIAViewModel @Inject constructor(
 
     fun updateMonthlyBudget(newBudget: Double) {
         viewModelScope.launch {
-            authRepository.updateMonthlyBudget(newBudget)
+            transactionRepository.updateSpaceMonthlyBudget(newBudget, currentActiveSpaceId())
         }
     }
 
     fun updateCategoryBudget(categoryName: String, limit: Double) {
         viewModelScope.launch {
-            authRepository.updateCategoryBudget(
+            transactionRepository.updateSpaceCategoryBudget(
                 categoryName = categoryName,
                 limit = limit,
-                existing = categoryBudgets.value
+                existing = categoryBudgets.value,
+                sharedSpaceId = currentActiveSpaceId()
+            )
+        }
+    }
+
+    fun updateCustomAccounts(accounts: List<String>) {
+        viewModelScope.launch {
+            transactionRepository.saveSpaceCustomAccounts(accounts, currentActiveSpaceId())
+        }
+    }
+
+    fun updateCustomCategories(categories: List<String>) {
+        viewModelScope.launch {
+            transactionRepository.saveSpaceCustomCategories(categories, currentActiveSpaceId())
+        }
+    }
+
+    fun saveCoupleSplitConfig(config: CoupleSplitConfig) {
+        viewModelScope.launch {
+            val spaceId = currentActiveSpaceId()
+            if (spaceId.isNotBlank()) {
+                transactionRepository.saveCoupleSplitConfig(spaceId, config)
+            }
+        }
+    }
+
+    fun moveTransactionToOtherSpace(transaction: FinancialTransaction) {
+        viewModelScope.launch {
+            val fromSpaceId = currentActiveSpaceId()
+            val configuredCoupleId = userProfileConfig.value.sharedSpaceId.trim().uppercase()
+            if (configuredCoupleId.isBlank()) return@launch
+            val toSpaceId = if (fromSpaceId.isBlank()) configuredCoupleId else ""
+            transactionRepository.moveTransactionBetweenSpaces(
+                transaction = transaction,
+                fromSpaceId = fromSpaceId,
+                toSpaceId = toSpaceId
+            )
+        }
+    }
+
+    fun stopRecurringFromSelectedMonth(transaction: FinancialTransaction) {
+        viewModelScope.launch {
+            val state = _uiState.value
+            val endTs = TransactionInsightsHelper.endOfPreviousMonthTimestamp(
+                selectedMonth = state.selectedMonth,
+                selectedYear = state.selectedYear
+            )
+            transactionRepository.stopRecurringTransaction(
+                transaction = transaction,
+                endTimestamp = endTs,
+                sharedSpaceId = currentActiveSpaceId()
             )
         }
     }
@@ -811,6 +966,9 @@ class FinancIAViewModel @Inject constructor(
     ) {
         if (title.isBlank() || amount <= 0.0) return
         viewModelScope.launch {
+            val spaceId = currentActiveSpaceId()
+            val isCoupleMode = spaceId.isNotBlank()
+            val safeAccount = AccountScopeResolver.sanitizeAccountForMode(accountName, isCoupleMode)
             val tx = FinancialTransaction(
                 title = title.trim(),
                 amount = amount,
@@ -818,7 +976,7 @@ class FinancIAViewModel @Inject constructor(
                 category = category,
                 dateTimestamp = dateTimestamp,
                 paymentMethod = paymentMethod,
-                accountName = accountName,
+                accountName = safeAccount,
                 notes = notes.trim(),
                 createdByAi = createdByAi,
                 isRecurring = isRecurring,
@@ -826,8 +984,9 @@ class FinancIAViewModel @Inject constructor(
                 expenseNature = expenseNature,
                 authorName = userProfileConfig.value.displayName
             )
-            transactionRepository.addTransaction(tx, currentActiveSpaceId())
-            _uiState.update { it.copy(pendingAiDraft = null, aiStatusMessage = "Lançamento salvo na nuvem!") }
+            transactionRepository.addTransaction(tx, spaceId)
+            val destLabel = if (isCoupleMode) "Conta Casal" else "Conta Pessoal"
+            _uiState.update { it.copy(pendingAiDraft = null, aiStatusMessage = "Lançamento salvo na $destLabel!") }
         }
     }
 
@@ -838,17 +997,22 @@ class FinancIAViewModel @Inject constructor(
         onComplete: (Int) -> Unit
     ) {
         viewModelScope.launch {
+            val spaceId = currentActiveSpaceId()
+            val safeAccount = AccountScopeResolver.sanitizeAccountForMode(accountName, spaceId.isNotBlank())
             val parsedList = BankStatementImporter.parseStatementUri(
                 context = context,
                 uri = uri,
-                defaultAccountName = accountName,
+                defaultAccountName = safeAccount,
                 aiRepository = aiRepository
             )
             val targetTime = selectedMonthTimestamp()
-            val spaceId = currentActiveSpaceId()
             parsedList.forEach { tx ->
                 transactionRepository.addTransaction(
-                    tx.copy(dateTimestamp = targetTime, authorName = userProfileConfig.value.displayName),
+                    tx.copy(
+                        accountName = AccountScopeResolver.sanitizeAccountForMode(tx.accountName, spaceId.isNotBlank()),
+                        dateTimestamp = targetTime,
+                        authorName = userProfileConfig.value.displayName
+                    ),
                     spaceId
                 )
             }
@@ -858,46 +1022,59 @@ class FinancIAViewModel @Inject constructor(
 
     fun updateExistingTransaction(transaction: FinancialTransaction) {
         viewModelScope.launch {
-            transactionRepository.updateTransaction(transaction, currentActiveSpaceId())
+            val spaceId = currentActiveSpaceId()
+            val sanitized = transaction.copy(
+                accountName = AccountScopeResolver.sanitizeAccountForMode(transaction.accountName, spaceId.isNotBlank())
+            )
+            transactionRepository.updateTransaction(sanitized, spaceId)
         }
     }
 
     fun deleteTransaction(id: String) {
         val toDelete = allTransactions.value.firstOrNull { it.id == id }
+        val spaceId = currentActiveSpaceId()
         viewModelScope.launch {
-            transactionRepository.deleteTransaction(id, currentActiveSpaceId())
+            transactionRepository.deleteTransaction(id, spaceId)
             if (toDelete != null) {
-                _uiState.update { it.copy(lastDeletedTransaction = toDelete) }
+                _uiState.update {
+                    it.copy(
+                        lastDeletedTransaction = toDelete,
+                        lastDeletedSpaceId = spaceId
+                    )
+                }
             }
         }
     }
 
     fun undoDeleteTransaction() {
         val lastDeleted = _uiState.value.lastDeletedTransaction ?: return
+        val originSpaceId = _uiState.value.lastDeletedSpaceId
         viewModelScope.launch {
             transactionRepository.addTransaction(
                 lastDeleted.copy(id = "", installmentCount = 1),
-                currentActiveSpaceId()
+                originSpaceId
             )
-            _uiState.update { it.copy(lastDeletedTransaction = null) }
+            _uiState.update { it.copy(lastDeletedTransaction = null, lastDeletedSpaceId = "") }
         }
     }
 
     fun clearLastDeletedTransaction() {
-        _uiState.update { it.copy(lastDeletedTransaction = null) }
+        _uiState.update { it.copy(lastDeletedTransaction = null, lastDeletedSpaceId = "") }
     }
 
     fun duplicateTransaction(tx: FinancialTransaction) {
         viewModelScope.launch {
+            val spaceId = currentActiveSpaceId()
             val copyTx = tx.copy(
                 id = "",
+                accountName = AccountScopeResolver.sanitizeAccountForMode(tx.accountName, spaceId.isNotBlank()),
                 dateTimestamp = System.currentTimeMillis(),
                 installmentCount = 1,
                 installmentIndex = 1,
                 authorName = userProfileConfig.value.displayName,
                 createdAt = System.currentTimeMillis()
             )
-            transactionRepository.addTransaction(copyTx, currentActiveSpaceId())
+            transactionRepository.addTransaction(copyTx, spaceId)
         }
     }
 
@@ -1098,8 +1275,14 @@ class FinancIAViewModel @Inject constructor(
                 else -> "Responda em Português do Brasil (pt-BR)."
             }
 
+            val spaceContextInstruction = if (spaceId.isNotBlank()) {
+                "Contexto ativo: CONTA CASAL compartilhada ($spaceId). Considere apenas os dados desta conta do casal."
+            } else {
+                "Contexto ativo: CONTA PESSOAL individual. Considere apenas os dados pessoais do usuário."
+            }
+
             val responseResult = aiRepository.askFinancialAdvisorWithActions(
-                userQuestion = "$question ($langInstruction)",
+                userQuestion = "$question ($spaceContextInstruction $langInstruction)",
                 transactions = currentTx,
                 fixedBills = currentBills,
                 loans = currentLoans,
@@ -1121,6 +1304,10 @@ class FinancIAViewModel @Inject constructor(
                                 category = extracted.category,
                                 dateTimestamp = selectedMonthTimestamp(),
                                 paymentMethod = extracted.paymentMethod,
+                                accountName = AccountScopeResolver.sanitizeAccountForMode(
+                                    extracted.accountName,
+                                    spaceId.isNotBlank()
+                                ),
                                 notes = extracted.notes.ifBlank { "Lançado via Chat Consultor IA" },
                                 createdByAi = true,
                                 isRecurring = extracted.isRecurring,
@@ -1148,6 +1335,10 @@ class FinancIAViewModel @Inject constructor(
                                     category = parsed.category,
                                     dateTimestamp = selectedMonthTimestamp(),
                                     paymentMethod = parsed.paymentMethod,
+                                    accountName = AccountScopeResolver.sanitizeAccountForMode(
+                                        parsed.accountName,
+                                        spaceId.isNotBlank()
+                                    ),
                                     notes = "Lançado via Chat IA",
                                     createdByAi = true,
                                     isRecurring = parsed.isRecurring,

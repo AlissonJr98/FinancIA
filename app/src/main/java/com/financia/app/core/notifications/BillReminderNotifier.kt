@@ -9,6 +9,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.financia.app.MainActivity
 import com.financia.app.R
+import com.financia.app.data.model.CreditCardItem
 import com.financia.app.data.model.FixedBillTemplate
 import com.financia.app.data.model.LoanContract
 import java.text.NumberFormat
@@ -24,14 +25,17 @@ object BillReminderNotifier {
 
     private const val CHANNEL_ID = "financia_due_date_reminders"
     private const val PREFS_REMINDERS = "financia_reminders_prefs"
-    private const val NOTIFICATION_ID = 4100
+    private const val NOTIFICATION_ID_PERSONAL = 4100
+    private const val NOTIFICATION_ID_COUPLE = 4101
 
     fun checkAndNotifyDueBills(
         context: Context,
         fixedBills: List<FixedBillTemplate>,
-        loans: List<LoanContract>
+        loans: List<LoanContract>,
+        creditCards: List<CreditCardItem> = emptyList(),
+        isCoupleMode: Boolean = false
     ) {
-        if (fixedBills.isEmpty() && loans.isEmpty()) return
+        if (fixedBills.isEmpty() && loans.isEmpty() && creditCards.none { it.currentInvoice > 0.0 }) return
 
         val cal = Calendar.getInstance()
         val currentYear = cal.get(Calendar.YEAR)
@@ -39,9 +43,11 @@ object BillReminderNotifier {
         val todayDay = cal.get(Calendar.DAY_OF_MONTH)
         val monthKey = String.format(Locale.US, "%04d-%02d", currentYear, currentMonth + 1)
         val todaySignature = "$monthKey-$todayDay"
+        val spaceKey = if (isCoupleMode) "couple" else "personal"
+        val prefKey = "last_notified_day_$spaceKey"
 
         val prefs = context.getSharedPreferences(PREFS_REMINDERS, Context.MODE_PRIVATE)
-        if (prefs.getString("last_notified_day", "") == todaySignature) {
+        if (prefs.getString(prefKey, "") == todaySignature) {
             return
         }
 
@@ -66,6 +72,14 @@ object BillReminderNotifier {
                     diff == 0 -> dueAlerts.add("• Parcela ${loan.title} (${brl.format(loan.installmentAmount)}) vence HOJE")
                     diff in 1..2 -> dueAlerts.add("• Parcela ${loan.title} vence dia ${loan.dueDay}")
                 }
+            }
+        }
+
+        creditCards.filter { it.currentInvoice > 0.0 }.forEach { card ->
+            val diff = card.dueDay - todayDay
+            when {
+                diff == 0 -> dueAlerts.add("• Fatura ${card.name} (${brl.format(card.currentInvoice)}) vence HOJE!")
+                diff in 1..2 -> dueAlerts.add("• Fatura ${card.name} (${brl.format(card.currentInvoice)}) vence em $diff dia(s)")
             }
         }
 
@@ -95,10 +109,12 @@ object BillReminderNotifier {
 
         val summaryLine = dueAlerts.first()
         val bigText = dueAlerts.joinToString("\n")
+        val modeLabel = if (isCoupleMode) "Casal" else "Pessoal"
+        val notificationId = if (isCoupleMode) NOTIFICATION_ID_COUPLE else NOTIFICATION_ID_PERSONAL
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("⚠️ Contas & Parcelas do Mês (${dueAlerts.size})")
+            .setContentTitle("⚠️ Contas & Parcelas [$modeLabel] (${dueAlerts.size})")
             .setContentText(summaryLine)
             .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
             .setAutoCancel(true)
@@ -106,8 +122,8 @@ object BillReminderNotifier {
             .build()
 
         runCatching {
-            manager.notify(NOTIFICATION_ID, notification)
-            prefs.edit().putString("last_notified_day", todaySignature).apply()
+            manager.notify(notificationId, notification)
+            prefs.edit().putString(prefKey, todaySignature).apply()
         }
     }
 }
