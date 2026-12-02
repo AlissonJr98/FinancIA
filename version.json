@@ -1,7 +1,7 @@
 {
-  "versionCode": 16,
-  "versionName": "2.0.0",
-  "title": "FinancIA v2.0.0 — Extrato & Fechamento Real de Cartão, Leitor de Boletos Offline, Balanço Anual, Acerto do Casal e Tela Inicial Personalizável",
-  "notes": "• Extrato Detalhado do Cartão + Editar/Excluir: toque em qualquer cartão para ver apenas as compras daquela fatura, melhor dia de compra, projeção das próximas 3 faturas e editar/excluir o cartão\n• Ciclo Real de Fechamento da Fatura: compras feitas após o dia de fechamento entram automaticamente na fatura do mês seguinte\n• Personalizar Tela Inicial (Configurações): ligue ou desligue os cards do Início para deixar o app limpo e sob medida\n• Acerto Automático do Casal + WhatsApp: calcula exatamente quem pagou a mais e quanto transferir para zerar o mês\n• Leitor de Boletos Offline (FEBRABAN): cole o código de barras (44/47/48 dígitos) para preencher valor, vencimento e categoria em 1 segundo\n• Balanço Anual Consolidado: receitas, despesas, taxa de poupança, mês mais econômico e top categorias do ano\n• Alertas Inteligentes: avisa sobre possíveis cobranças duplicadas em 24h ou gastos acima da média\n• Widget Aprimorado: respeita o Modo Privacidade e abre direto o Lançar IA no botão '+'",
-  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.0/FinancIA.apk"
+  "versionCode": 17,
+  "versionName": "2.0.1",
+  "title": "FinancIA v2.0.1 — Nova Logo Oficial & Tela de Login Redesenhada (Black & Gold)",
+  "notes": "• Nova Identidade Visual & Ícone do App: nova logo oficial FinancIA aplicada como ícone adaptativo Android e em todas as densidades de tela\n• Tela de Login Redesenhada: visual exclusivo Black & Ouro Champagne combinando com a nova logo, com gradiente metálico, halo luminoso e botão de mostrar/ocultar senha\n• Tela Biométrica Alinhada: nova logo oficial integrada à tela de desbloqueio por digital",
+  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.1/FinancIA.apk"
 }
