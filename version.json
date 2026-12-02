@@ -1,7 +1,7 @@
 {
-  "versionCode": 14,
-  "versionName": "1.9.3",
-  "title": "FinancIA v1.9.3 — Lançar IA Inteligente (Produto & Categoria Automáticos) e Início Mais Limpo",
-  "notes": "• Extração Limpa de Produto no Lançar IA: filtra automaticamente verbos da fala, valores, bancos e meios de pagamento para deixar apenas o nome limpo do produto/serviço\n• Categoria Automática em Tempo Real: tanto na fala com IA quanto ao digitar a descrição, a categoria é detectada automaticamente (mantendo livre a opção de alterar manualmente)\n• Normalização de Acentos nas Categorias: correção para nunca cair em 'Outros' quando uma categoria vier sem acento\n• Aba Início Mais Limpa: removido o Calendário de Vencimentos duplicado e recolhido o calendário mensal por padrão (expansível com 1 toque)\n• Relatórios & Extratos nas Configurações: botões de Exportar PDF, Exportar CSV e Importar Extrato (CSV/OFX) movidos para a aba Perfil/Configurações",
-  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v1.9.3/FinancIA.apk"
+  "versionCode": 15,
+  "versionName": "1.9.4",
+  "title": "FinancIA v1.9.4 — Fatura Automática do Cartão de Crédito (100% Isolada de Empréstimos e Pix)",
+  "notes": "• Fatura do Cartão Atualizada Automaticamente: ao lançar, editar ou excluir despesas no Cartão de Crédito, o valor da fatura e o limite disponível atualizam em tempo real no mês\n• Filtro Estrito por Cartão de Crédito: empréstimos, financiamentos, renegociações, contas fixas, Pix, débito, dinheiro e receitas nunca se misturam na fatura\n• Seleção Direta do Cartão no Lançamento e Edição: seus cartões cadastrados aparecem no topo da seleção ao escolher 'Cartão de Crédito', com vínculo automático inteligente\n• Pagamento de Fatura Integrado: ao pagar total ou parcialmente a fatura, o valor é deduzido corretamente e o limite é liberado na hora",
+  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v1.9.4/FinancIA.apk"
 }

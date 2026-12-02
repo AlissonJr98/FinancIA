@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarViewMonth
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Layers
@@ -64,9 +65,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.financia.app.core.util.CreditCardInvoiceCalculator
 import com.financia.app.core.util.SmartEntryParser
 import com.financia.app.data.model.AiExtractedTransaction
 import com.financia.app.data.model.BankAccountOption
+import com.financia.app.data.model.CreditCardItem
 import com.financia.app.data.model.ExpenseNature
 import com.financia.app.data.model.TransactionCategory
 import com.financia.app.ui.components.CategoryIconMapper
@@ -85,6 +88,7 @@ fun SmartEntryScreen(
     pendingAiDraft: AiExtractedTransaction?,
     customAccounts: List<String> = emptyList(),
     customCategories: List<String> = emptyList(),
+    creditCards: List<CreditCardItem> = emptyList(),
     onAnalyzeText: (String) -> Unit,
     onAnalyzeReceiptBitmap: (Bitmap) -> Unit,
     onAutoCategorize: (String, (TransactionCategory) -> Unit) -> Unit,
@@ -127,8 +131,8 @@ fun SmartEntryScreen(
         (TransactionCategory.entries.map { it.label } + customCategories).distinct()
     }
     val natureOptions = remember { ExpenseNature.entries.map { it.label } }
-    val bankAccountOptions = remember(customAccounts) {
-        (BankAccountOption.entries.map { it.label } + customAccounts).distinct()
+    val bankAccountOptions = remember(customAccounts, creditCards) {
+        (creditCards.map { it.name } + BankAccountOption.entries.map { it.label } + customAccounts).distinct()
     }
     val paymentMethods = remember { listOf("Pix", "Cartão de Crédito", "Cartão de Débito", "Boleto", "Dinheiro") }
     val installmentDropdownOptions = remember {
@@ -170,7 +174,15 @@ fun SmartEntryScreen(
             userManuallyPickedCategory = false
             isCategoryAutoDetected = true
             selectedPayment = pendingAiDraft.paymentMethod
-            if (pendingAiDraft.accountName.isNotBlank()) {
+            if (pendingAiDraft.paymentMethod.equals("Cartão de Crédito", ignoreCase = true) && creditCards.isNotEmpty()) {
+                val matchedCard = CreditCardInvoiceCalculator.findMatchingCardName(
+                    pendingAiDraft.accountName.ifBlank { selectedAccount },
+                    creditCards
+                )
+                if (matchedCard != null) {
+                    selectedAccount = matchedCard
+                }
+            } else if (pendingAiDraft.accountName.isNotBlank()) {
                 val resolvedAccount = bankAccountOptions.firstOrNull {
                     it.equals(pendingAiDraft.accountName, ignoreCase = true)
                 } ?: pendingAiDraft.accountName
@@ -551,11 +563,16 @@ fun SmartEntryScreen(
                         modifier = Modifier.weight(1.1f)
                     )
 
+                    val isCreditCardPayment = !isIncome && selectedPayment.equals("Cartão de Crédito", ignoreCase = true)
                     FinancIADropdownField(
-                        label = "Conta / Banco",
+                        label = if (isCreditCardPayment && creditCards.isNotEmpty()) "Cartão de Crédito" else "Conta / Banco",
                         selectedValue = selectedAccount,
-                        options = bankAccountOptions,
-                        leadingIcon = Icons.Default.AccountBalance,
+                        options = if (isCreditCardPayment && creditCards.isNotEmpty()) {
+                            (creditCards.map { it.name } + bankAccountOptions).distinct()
+                        } else {
+                            bankAccountOptions
+                        },
+                        leadingIcon = if (isCreditCardPayment) Icons.Default.CreditCard else Icons.Default.AccountBalance,
                         onOptionSelected = { selectedAccount = it },
                         modifier = Modifier.weight(0.9f)
                     )
@@ -590,7 +607,13 @@ fun SmartEntryScreen(
                         selectedValue = selectedPayment,
                         options = paymentMethods,
                         leadingIcon = Icons.Default.Payment,
-                        onOptionSelected = { selectedPayment = it },
+                        onOptionSelected = { chosenPayment ->
+                            selectedPayment = chosenPayment
+                            if (chosenPayment.equals("Cartão de Crédito", ignoreCase = true) && creditCards.isNotEmpty()) {
+                                CreditCardInvoiceCalculator.findMatchingCardName(selectedAccount, creditCards)
+                                    ?.let { selectedAccount = it }
+                            }
+                        },
                         modifier = Modifier.weight(1f)
                     )
 

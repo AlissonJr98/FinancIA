@@ -389,7 +389,7 @@ fun DashboardScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Cadastre seus cartões de crédito para acompanhar faturas, limite disponível e datas de fechamento/vencimento.",
+                        text = "Cadastre seu cartão para acompanhar limite e vencimento. A fatura é atualizada automaticamente conforme você lança despesas no Cartão de Crédito (sem misturar empréstimos ou Pix).",
                         style = MaterialTheme.typography.bodySmall
                     )
                     OutlinedTextField(
@@ -438,7 +438,8 @@ fun DashboardScreen(
                         OutlinedTextField(
                             value = initialInvoiceText,
                             onValueChange = { initialInvoiceText = it },
-                            label = { Text("Fatura Atual") },
+                            label = { Text("Fatura Inicial") },
+                            placeholder = { Text("0") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.weight(1.3f)
@@ -1070,10 +1071,15 @@ fun DashboardScreen(
                         optionIconProvider = { CategoryIconMapper.getIcon(it) }
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val editAccountOptions = (creditCards.map { it.name } + BankAccountOption.entries.map { it.label }).distinct()
                         FinancIADropdownField(
-                            label = "Conta / Banco",
+                            label = if (editPayment.equals("Cartão de Crédito", ignoreCase = true) && creditCards.isNotEmpty()) {
+                                "Cartão / Conta"
+                            } else {
+                                "Conta / Banco"
+                            },
                             selectedValue = editAccount,
-                            options = BankAccountOption.entries.map { it.label },
+                            options = editAccountOptions,
                             onOptionSelected = { editAccount = it },
                             modifier = Modifier.weight(1f)
                         )

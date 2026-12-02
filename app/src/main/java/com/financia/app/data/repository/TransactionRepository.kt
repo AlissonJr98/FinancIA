@@ -611,11 +611,9 @@ class TransactionRepository @Inject constructor(
             authorUid = uid
         )
 
-        val newInvoice = (card.currentInvoice - amountToPay).coerceAtLeast(0.0)
-        val updatedCard = card.copy(currentInvoice = newInvoice)
-
+        // Mantém o saldo base do cartão inalterado porque o cálculo reativo da fatura
+        // já deduz esta transação "Pagamento de Fatura" automaticamente no mês.
         batch.set(txDoc, tx.toFirestoreMap())
-        batch.set(cardDoc, updatedCard.toFirestoreMap())
         batch.commit().await()
     }
 

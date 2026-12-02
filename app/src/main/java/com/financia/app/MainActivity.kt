@@ -555,6 +555,7 @@ fun FinancIAAppRoot(
                         pendingAiDraft = uiState.pendingAiDraft,
                         customAccounts = profileConfig.customAccounts,
                         customCategories = profileConfig.customCategories,
+                        creditCards = creditCards,
                         onAnalyzeText = viewModel::processNaturalLanguageInput,
                         onAnalyzeReceiptBitmap = viewModel::processReceiptPhoto,
                         onAutoCategorize = viewModel::autoCategorizeTitle,

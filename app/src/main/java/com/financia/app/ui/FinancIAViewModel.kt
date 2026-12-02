@@ -9,6 +9,7 @@ import com.financia.app.core.importer.BankStatementImporter
 import com.financia.app.core.update.AppUpdateInfo
 import com.financia.app.core.update.GitHubUpdateChecker
 import com.financia.app.core.util.AppPreferences
+import com.financia.app.core.util.CreditCardInvoiceCalculator
 import com.financia.app.data.model.AchievementBadge
 import com.financia.app.data.model.AiExtractedTransaction
 import com.financia.app.data.model.ChatMessage
@@ -240,7 +241,7 @@ class FinancIAViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val creditCards: StateFlow<List<CreditCardItem>> = activeSpaceFlow
+    private val rawCreditCards: StateFlow<List<CreditCardItem>> = activeSpaceFlow
         .flatMapLatest { (uid, spaceId) ->
             if (uid != null) {
                 transactionRepository.observeCreditCards(uid, spaceId)
@@ -249,6 +250,18 @@ class FinancIAViewModel @Inject constructor(
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /**
+     * Cartões de crédito com a fatura calculada automaticamente a partir das despesas
+     * exclusivamente lançadas no "Cartão de Crédito" do mês selecionado (sem misturar
+     * empréstimos, financiamentos, contas fixas, Pix ou débito).
+     */
+    val creditCards: StateFlow<List<CreditCardItem>> = combine(
+        rawCreditCards,
+        currentMonthTransactions
+    ) { cards, monthTx ->
+        CreditCardInvoiceCalculator.enrichCardsWithMonthlyInvoices(cards, monthTx)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val monthlyBudget: StateFlow<Double> = currentUser
         .flatMapLatest { user ->
@@ -473,7 +486,7 @@ class FinancIAViewModel @Inject constructor(
     fun payCreditCardInvoice(card: CreditCardItem, amountToPay: Double) {
         viewModelScope.launch {
             val spaceId = activeSpaceFlow.value.second
-            transactionRepository.payCreditCardInvoice(card, amountToPay, System.currentTimeMillis(), spaceId)
+            transactionRepository.payCreditCardInvoice(card, amountToPay, selectedMonthTimestamp(), spaceId)
         }
     }
 
