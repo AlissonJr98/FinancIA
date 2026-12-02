@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.financia.app.core.importer.BankStatementImporter
 import com.financia.app.core.update.AppUpdateInfo
 import com.financia.app.core.update.GitHubUpdateChecker
+import com.financia.app.core.util.AppPreferences
 import com.financia.app.data.model.AchievementBadge
 import com.financia.app.data.model.AiExtractedTransaction
 import com.financia.app.data.model.ChatMessage
@@ -60,7 +61,7 @@ data class FinancIAUiState(
     val selectedYear: Int = Calendar.getInstance().get(Calendar.YEAR),
     val isPrivacyMode: Boolean = false,
     val themeMode: AppThemeMode = AppThemeMode.EMERALD_DARK,
-    val isViewingSharedCoupleSpace: Boolean = true,
+    val isViewingSharedCoupleSpace: Boolean = false,
     val lastDeletedTransaction: FinancialTransaction? = null,
     // OTA Update States
     val updateInfo: AppUpdateInfo? = null,
@@ -78,10 +79,17 @@ class FinancIAViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val transactionRepository: TransactionRepository,
     private val aiRepository: AiFinancialRepository,
-    private val updateChecker: GitHubUpdateChecker
+    private val updateChecker: GitHubUpdateChecker,
+    private val appPreferences: AppPreferences
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(FinancIAUiState())
+    private val _uiState = MutableStateFlow(
+        FinancIAUiState(
+            isViewingSharedCoupleSpace = appPreferences.isViewingSharedCoupleSpace,
+            isPrivacyMode = appPreferences.isPrivacyMode,
+            themeMode = AppThemeMode.fromName(appPreferences.lastThemeMode)
+        )
+    )
     val uiState: StateFlow<FinancIAUiState> = _uiState.asStateFlow()
 
     val currentUser: StateFlow<FirebaseUser?> = authRepository.authStateFlow
@@ -382,6 +390,7 @@ class FinancIAViewModel @Inject constructor(
             userProfileConfig.collect { profile ->
                 if (profile.selectedTheme.isNotBlank()) {
                     val mode = AppThemeMode.fromName(profile.selectedTheme)
+                    appPreferences.lastThemeMode = mode.name
                     _uiState.update { it.copy(themeMode = mode) }
                 }
             }
@@ -390,8 +399,16 @@ class FinancIAViewModel @Inject constructor(
 
     private fun currentActiveSpaceId(): String = activeSpaceFlow.value.second
 
+    fun getLastActiveTab(): String = appPreferences.lastActiveTab
+
+    fun setLastActiveTab(tabName: String) {
+        appPreferences.lastActiveTab = tabName
+    }
+
     fun toggleSharedCoupleView() {
-        _uiState.update { it.copy(isViewingSharedCoupleSpace = !it.isViewingSharedCoupleSpace) }
+        val next = !_uiState.value.isViewingSharedCoupleSpace
+        appPreferences.isViewingSharedCoupleSpace = next
+        _uiState.update { it.copy(isViewingSharedCoupleSpace = next) }
     }
 
     fun saveUserProfileConfig(config: UserProfileConfig) {
@@ -403,6 +420,7 @@ class FinancIAViewModel @Inject constructor(
     fun createOrJoinSharedSpace(code: String, partnerName: String = "") {
         viewModelScope.launch {
             transactionRepository.createOrJoinSharedSpace(code, partnerName)
+            appPreferences.isViewingSharedCoupleSpace = true
             _uiState.update { it.copy(isViewingSharedCoupleSpace = true) }
         }
     }
@@ -410,11 +428,13 @@ class FinancIAViewModel @Inject constructor(
     fun leaveSharedSpace() {
         viewModelScope.launch {
             transactionRepository.leaveSharedSpace()
+            appPreferences.isViewingSharedCoupleSpace = false
             _uiState.update { it.copy(isViewingSharedCoupleSpace = false) }
         }
     }
 
     fun setThemeMode(mode: AppThemeMode) {
+        appPreferences.lastThemeMode = mode.name
         _uiState.update { it.copy(themeMode = mode) }
         viewModelScope.launch {
             val current = userProfileConfig.value
@@ -636,7 +656,9 @@ class FinancIAViewModel @Inject constructor(
     }
 
     fun togglePrivacyMode() {
-        _uiState.update { it.copy(isPrivacyMode = !it.isPrivacyMode) }
+        val next = !_uiState.value.isPrivacyMode
+        appPreferences.isPrivacyMode = next
+        _uiState.update { it.copy(isPrivacyMode = next) }
     }
 
     fun previousMonth() {

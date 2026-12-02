@@ -61,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
@@ -276,9 +277,15 @@ fun FinancIAAppRoot(
             "ADVISOR" -> MainTab.ADVISOR
             "FIXED_AND_DEBTS" -> MainTab.FIXED_AND_DEBTS
             "PROFILE" -> MainTab.PROFILE
-            else -> MainTab.DASHBOARD
+            "DASHBOARD" -> MainTab.DASHBOARD
+            else -> runCatching { MainTab.valueOf(viewModel.getLastActiveTab()) }
+                .getOrDefault(MainTab.DASHBOARD)
         }
         mutableStateOf(initial)
+    }
+
+    LaunchedEffect(currentTab) {
+        viewModel.setLastActiveTab(currentTab.name)
     }
     val displayUserName = profileConfig.displayName.takeIf { it.isNotBlank() }
         ?: currentUser?.displayName?.takeIf { it.isNotBlank() }
@@ -315,7 +322,10 @@ fun FinancIAAppRoot(
                 title = {
                     Text(
                         text = "FinancIA • ${currentTab.labelForLanguage(langCode)}",
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 },
                 actions = {
@@ -388,31 +398,71 @@ fun FinancIAAppRoot(
                     selected = currentTab == MainTab.DASHBOARD,
                     onClick = { currentTab = MainTab.DASHBOARD },
                     icon = { Icon(Icons.Default.AccountBalanceWallet, contentDescription = null) },
-                    label = { Text(MainTab.DASHBOARD.labelForLanguage(langCode)) }
+                    label = {
+                        Text(
+                            text = MainTab.DASHBOARD.labelForLanguage(langCode),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 )
                 NavigationBarItem(
                     selected = currentTab == MainTab.FIXED_AND_DEBTS,
                     onClick = { currentTab = MainTab.FIXED_AND_DEBTS },
                     icon = { Icon(Icons.Default.AccountBalance, contentDescription = null) },
-                    label = { Text(MainTab.FIXED_AND_DEBTS.labelForLanguage(langCode)) }
+                    label = {
+                        Text(
+                            text = MainTab.FIXED_AND_DEBTS.labelForLanguage(langCode),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 )
                 NavigationBarItem(
                     selected = currentTab == MainTab.SMART_ADD,
                     onClick = { currentTab = MainTab.SMART_ADD },
                     icon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
-                    label = { Text(MainTab.SMART_ADD.labelForLanguage(langCode)) }
+                    label = {
+                        Text(
+                            text = MainTab.SMART_ADD.labelForLanguage(langCode),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 )
                 NavigationBarItem(
                     selected = currentTab == MainTab.ADVISOR,
                     onClick = { currentTab = MainTab.ADVISOR },
                     icon = { Icon(Icons.Default.ChatBubbleOutline, contentDescription = null) },
-                    label = { Text(MainTab.ADVISOR.labelForLanguage(langCode)) }
+                    label = {
+                        Text(
+                            text = MainTab.ADVISOR.labelForLanguage(langCode),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 )
                 NavigationBarItem(
                     selected = currentTab == MainTab.PROFILE,
                     onClick = { currentTab = MainTab.PROFILE },
                     icon = { Icon(Icons.Default.Person, contentDescription = null) },
-                    label = { Text(MainTab.PROFILE.labelForLanguage(langCode)) }
+                    label = {
+                        Text(
+                            text = MainTab.PROFILE.labelForLanguage(langCode),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 )
             }
         }

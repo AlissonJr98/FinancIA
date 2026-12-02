@@ -1,10 +1,18 @@
 package com.financia.app.ui.theme
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 val EmeraldPrimary = Color(0xFF00897B)
 val EmeraldDark = Color(0xFF00695C)
@@ -34,6 +42,125 @@ enum class AppThemeMode(val label: String, val emoji: String, val subtitle: Stri
         }
     }
 }
+
+// Tipografia unificada do FinancIA com números tabulares (tnum) para alinhamento monetário perfeito
+private val AppFontFamily = FontFamily.SansSerif
+private const val TABULAR_NUMS = "tnum"
+
+val FinancIATypography = Typography(
+    displaySmall = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 34.sp,
+        lineHeight = 40.sp,
+        letterSpacing = (-0.5).sp,
+        fontFeatureSettings = TABULAR_NUMS
+    ),
+    headlineLarge = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
+        letterSpacing = (-0.4).sp,
+        fontFeatureSettings = TABULAR_NUMS
+    ),
+    headlineMedium = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
+        letterSpacing = (-0.25).sp,
+        fontFeatureSettings = TABULAR_NUMS
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+        letterSpacing = 0.sp,
+        fontFeatureSettings = TABULAR_NUMS
+    ),
+    titleLarge = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 18.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.sp,
+        fontFeatureSettings = TABULAR_NUMS
+    ),
+    titleMedium = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
+        letterSpacing = 0.1.sp,
+        fontFeatureSettings = TABULAR_NUMS
+    ),
+    titleSmall = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 19.sp,
+        letterSpacing = 0.1.sp,
+        fontFeatureSettings = TABULAR_NUMS
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
+        lineHeight = 22.sp,
+        letterSpacing = 0.15.sp,
+        fontFeatureSettings = TABULAR_NUMS
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.15.sp,
+        fontFeatureSettings = TABULAR_NUMS
+    ),
+    bodySmall = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
+        letterSpacing = 0.2.sp,
+        fontFeatureSettings = TABULAR_NUMS
+    ),
+    labelLarge = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        letterSpacing = 0.1.sp,
+        fontFeatureSettings = TABULAR_NUMS
+    ),
+    labelMedium = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.2.sp,
+        fontFeatureSettings = TABULAR_NUMS
+    ),
+    labelSmall = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.25.sp,
+        fontFeatureSettings = TABULAR_NUMS
+    )
+)
+
+val FinancIAShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(24.dp)
+)
 
 // 1. Esmeralda Neo-Bank (Padrão Dark AMOLED)
 private val EmeraldColorScheme = darkColorScheme(
@@ -68,7 +195,7 @@ private val UltravioletColorScheme = darkColorScheme(
     surfaceVariant = Color(0xFF241640),
     onBackground = Color(0xFFFAF5FF),
     onSurface = Color(0xFFF3E8FF),
-    onSurfaceVariant = Color(0xFFA855F7)
+    onSurfaceVariant = Color(0xFFC4B5FD)
 )
 
 // 3. Gold Black Edition (Preto OLED com Dourado de Luxo)
@@ -86,7 +213,7 @@ private val GoldBlackColorScheme = darkColorScheme(
     surfaceVariant = Color(0xFF242424),
     onBackground = Color(0xFFFFFBEB),
     onSurface = Color(0xFFFEF3C7),
-    onSurfaceVariant = Color(0xFFD4AF37)
+    onSurfaceVariant = Color(0xFFD6C79C)
 )
 
 // 4. Clean Light
@@ -120,6 +247,8 @@ fun FinancIATheme(
     }
     MaterialTheme(
         colorScheme = colorScheme,
+        typography = FinancIATypography,
+        shapes = FinancIAShapes,
         content = content
     )
 }

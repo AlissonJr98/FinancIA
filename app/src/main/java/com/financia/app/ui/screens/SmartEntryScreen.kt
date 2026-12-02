@@ -453,7 +453,7 @@ fun SmartEntryScreen(
                                 amountText = if (half % 1.0 == 0.0) half.toInt().toString() else String.format(Locale.US, "%.2f", half)
                             }
                         },
-                        label = { Text("÷ 2 (Casal)", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1) }
+                        label = { Text("÷ 2 (Casal)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
                     )
 
                     AssistChip(
@@ -463,7 +463,7 @@ fun SmartEntryScreen(
                                 amountText = if (third % 1.0 == 0.0) third.toInt().toString() else String.format(Locale.US, "%.2f", third)
                             }
                         },
-                        label = { Text("÷ 3", style = MaterialTheme.typography.labelSmall) }
+                        label = { Text("÷ 3", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) }
                     )
 
                     AssistChip(
@@ -471,7 +471,7 @@ fun SmartEntryScreen(
                             val next = currentVal + 10.0
                             amountText = if (next % 1.0 == 0.0) next.toInt().toString() else String.format(Locale.US, "%.2f", next)
                         },
-                        label = { Text("+ R$ 10", style = MaterialTheme.typography.labelSmall) }
+                        label = { Text("+ R$ 10", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) }
                     )
 
                     AssistChip(
@@ -479,7 +479,7 @@ fun SmartEntryScreen(
                             val next = currentVal + 50.0
                             amountText = if (next % 1.0 == 0.0) next.toInt().toString() else String.format(Locale.US, "%.2f", next)
                         },
-                        label = { Text("+ R$ 50", style = MaterialTheme.typography.labelSmall) }
+                        label = { Text("+ R$ 50", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) }
                     )
 
                     AssistChip(
@@ -487,13 +487,13 @@ fun SmartEntryScreen(
                             val next = currentVal + 100.0
                             amountText = if (next % 1.0 == 0.0) next.toInt().toString() else String.format(Locale.US, "%.2f", next)
                         },
-                        label = { Text("+ R$ 100", style = MaterialTheme.typography.labelSmall) }
+                        label = { Text("+ R$ 100", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) }
                     )
 
                     if (amountText.isNotBlank()) {
                         AssistChip(
                             onClick = { amountText = "" },
-                            label = { Text("Limpar ✕", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
+                            label = { Text("Limpar ✕", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false) }
                         )
                     }
                 }

@@ -69,6 +69,7 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -1185,10 +1186,13 @@ fun DashboardScreen(
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     val initial = userName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "F"
                     Box(
                         modifier = Modifier
@@ -1208,69 +1212,98 @@ fun DashboardScreen(
                         )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.clickable { onOpenProfile() }) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onOpenProfile() }
+                    ) {
                         Text(
                             text = "$greeting, ${userName.split(" ").firstOrNull() ?: "Alisson"} 👋",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         val quickStatus = when {
-                            sharedSpaceId.isNotBlank() && isViewingSharedSpace -> "💑 Espaço do Casal ($sharedSpaceId)"
-                            sharedSpaceId.isNotBlank() && !isViewingSharedSpace -> "👤 Espaço Pessoal (Toque p/ Casal)"
-                            pendingFixedBillsCount > 0 -> "Você tem $pendingFixedBillsCount conta(s) fixa(s) no mês"
-                            pendingLoansCount > 0 -> "Você tem $pendingLoansCount parcela(s) ativa(s) no mês"
-                            else -> "Toque aqui para abrir Perfil & Idioma"
+                            sharedSpaceId.isNotBlank() && isViewingSharedSpace -> "💑 Espaço do Casal • $sharedSpaceId"
+                            sharedSpaceId.isNotBlank() && !isViewingSharedSpace -> "👤 Carteira Individual"
+                            pendingFixedBillsCount > 0 -> "$pendingFixedBillsCount conta(s) fixa(s) no mês"
+                            pendingLoansCount > 0 -> "$pendingLoansCount parcela(s) ativa(s) no mês"
+                            else -> "Toque para abrir Perfil & Idioma"
                         }
                         Text(
                             text = quickStatus,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (sharedSpaceId.isNotBlank() && isViewingSharedSpace) Color(0xFFEC4899)
-                            else MaterialTheme.colorScheme.onSurfaceVariant
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (sharedSpaceId.isNotBlank()) {
-                        Surface(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onToggleSharedSpaceView()
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isViewingSharedSpace) Color(0xFFEC4899).copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            border = BorderStroke(
-                                1.dp,
-                                if (isViewingSharedSpace) Color(0xFFEC4899) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
-                            )
+                if (sharedSpaceId.isNotBlank()) {
+                    Surface(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleSharedSpaceView()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isViewingSharedSpace) Color(0xFFEC4899).copy(alpha = 0.16f)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isViewingSharedSpace) Color(0xFFEC4899)
+                            else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isViewingSharedSpace) Icons.Default.Favorite else Icons.Default.Person,
-                                    contentDescription = null,
-                                    tint = if (isViewingSharedSpace) Color(0xFFEC4899) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = if (isViewingSharedSpace) "Casal" else "Pessoal",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isViewingSharedSpace) Color(0xFFEC4899) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
-                            }
+                            Icon(
+                                imageVector = if (isViewingSharedSpace) Icons.Default.Favorite else Icons.Default.Person,
+                                contentDescription = "Alternar modo Casal ou Pessoal",
+                                tint = if (isViewingSharedSpace) Color(0xFFEC4899) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = if (isViewingSharedSpace) "Casal" else "Pessoal",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isViewingSharedSpace) Color(0xFFEC4899) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
+                }
+            }
+        }
 
+        // 2. Seletor de Mês/Ano Split + Barra de Ações Rápidas (Sem quebra de texto)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                FinancIAPeriodSplitSelector(
+                    periodLabel = currentMonthLabel,
+                    onPrevious = onPreviousMonth,
+                    onNext = onNextMonth,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     AssistChip(
-                        onClick = { showCanIBuyDialog = true },
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showCanIBuyDialog = true
+                        },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Calculate,
@@ -1279,85 +1312,94 @@ fun DashboardScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                         },
-                        label = { Text("Posso Comprar?", style = MaterialTheme.typography.labelSmall) }
-                    )
-                }
-            }
-        }
-
-        // 2. Seletor de Mês/Ano Split + Exportar PDF / Excel / Importar Extrato
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    FinancIAPeriodSplitSelector(
-                        periodLabel = currentMonthLabel,
-                        onPrevious = onPreviousMonth,
-                        onNext = onNextMonth,
-                        modifier = Modifier.weight(1f)
+                        colors = AssistChipDefaults.assistChipColors(
+                            containerColor = AiPurple.copy(alpha = 0.12f),
+                            labelColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        border = BorderStroke(1.dp, AiPurple.copy(alpha = 0.45f)),
+                        label = {
+                            Text(
+                                text = "Posso Comprar?",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     )
 
-                    Spacer(modifier = Modifier.width(8.dp))
+                    AssistChip(
+                        onClick = {
+                            PdfReportExporter.exportAndSharePdf(
+                                context = context,
+                                periodLabel = currentMonthLabel,
+                                transactions = transactions,
+                                fixedBills = fixedBills,
+                                loans = loans
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.PictureAsPdf,
+                                contentDescription = null,
+                                tint = ExpenseRed,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "PDF",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    )
 
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        AssistChip(
-                            onClick = {
-                                PdfReportExporter.exportAndSharePdf(
-                                    context = context,
-                                    periodLabel = currentMonthLabel,
-                                    transactions = transactions,
-                                    fixedBills = fixedBills,
-                                    loans = loans
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.PictureAsPdf,
-                                    contentDescription = null,
-                                    tint = ExpenseRed,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            label = { Text("PDF", style = MaterialTheme.typography.labelSmall) }
-                        )
+                    AssistChip(
+                        onClick = {
+                            CsvReportExporter.exportAndShareCsv(
+                                context = context,
+                                transactions = transactions,
+                                periodLabel = currentMonthLabel
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.FileDownload,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "CSV",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    )
 
-                        AssistChip(
-                            onClick = {
-                                CsvReportExporter.exportAndShareCsv(
-                                    context = context,
-                                    transactions = transactions,
-                                    periodLabel = currentMonthLabel
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.FileDownload,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            label = { Text("CSV", style = MaterialTheme.typography.labelSmall) }
-                        )
-
-                        AssistChip(
-                            onClick = { showImportStatementDialog = true },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.FileUpload,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            label = { Text("Extrato", style = MaterialTheme.typography.labelSmall) }
-                        )
-                    }
+                    AssistChip(
+                        onClick = { showImportStatementDialog = true },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.FileUpload,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "Extrato",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    )
                 }
             }
         }
@@ -3005,13 +3047,16 @@ private fun SummaryMetricItem(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.8f)
+                color = Color.White.copy(alpha = 0.8f),
+                maxLines = 1
             )
             Text(
                 text = amountText,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -3070,7 +3115,8 @@ private fun TransactionRowCard(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     if (transaction.createdByAi) {
                         Spacer(modifier = Modifier.width(6.dp))
@@ -3091,31 +3137,32 @@ private fun TransactionRowCard(
                         )
                     }
                 }
-                val natureTag = when {
-                    transaction.isIncome -> "Receita"
-                    transaction.isDebtNature -> "Empréstimo/Dívida"
-                    transaction.isFixedOrDebt -> "Despesa Fixa"
-                    else -> "Variável"
-                }
-                val authorTag = if (transaction.authorName.isNotBlank()) " • Por ${transaction.authorName}" else ""
+                val authorTag = if (transaction.authorName.isNotBlank()) " • ${transaction.authorName}" else ""
                 Text(
                     text = "${transaction.category} • ${transaction.accountName} • ${transaction.paymentMethod}$authorTag",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = formattedDate,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                    maxLines = 1
                 )
             }
+
+            Spacer(modifier = Modifier.width(8.dp))
 
             Column(horizontalAlignment = Alignment.End) {
                 Text(
                     text = (if (transaction.isIncome) "+ " else "- ") + formattedAmount,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = amountColor
+                    color = amountColor,
+                    maxLines = 1,
+                    softWrap = false
                 )
                 Row {
                     IconButton(

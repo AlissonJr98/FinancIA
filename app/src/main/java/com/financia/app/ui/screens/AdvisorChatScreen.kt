@@ -134,7 +134,14 @@ fun AdvisorChatScreen(
                             onSendMessage(prompt)
                         }
                     },
-                    label = { Text(prompt, style = MaterialTheme.typography.labelSmall) }
+                    label = {
+                        Text(
+                            text = prompt,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 )
             }
         }

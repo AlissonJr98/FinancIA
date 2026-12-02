@@ -1,7 +1,7 @@
 {
-  "versionCode": 12,
-  "versionName": "1.9.1",
-  "title": "FinancIA v1.9.1 — Ajustes de Responsividade do Modo Casal & Conta Conjunta",
-  "notes": "• Otimização dos Botões do Modo Casal: botões de divisão ('50% / 50%' e 'Proporcional') e pareamento sem quebra de texto em qualquer tela\n• Seletor Rápido de Espaço no Dashboard: alterne instantaneamente entre 'Pessoal' e 'Casal' direto pelo cabeçalho com resposta tátil\n• Visualização de Contribuição Justa em Cards: valores e porcentagens de cada parceiro agora exibidos em blocos dedicados sem sobreposição\n• Botão de Reunião IA Compacto: texto ajustado para caber perfeitamente sem truncamento\n• Chip de Divisão Rápida '÷ 2 (Casal)' no Lançamento: proporção ideal para telas compactas",
-  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v1.9.1/FinancIA.apk"
+  "versionCode": 13,
+  "versionName": "1.9.2",
+  "title": "FinancIA v1.9.2 — Memória de Sessão (Casal/Pessoal e Aba), Botão Posso Comprar Corrigido e Tipografia Padrão",
+  "notes": "• Memória do Modo e Aba Ativa: o app agora reabre exatamente no modo (Pessoal ou Casal) e na última aba em que você saiu, sem forçar o Modo Casal\n• Botão 'Posso Comprar?' sem Quebra de Texto: movido para a barra de ações rápidas com destaque visual ao lado de PDF, CSV e Extrato\n• Seletor de Mês/Ano em Largura Total: navegação de períodos mais limpa e sem cortes no nome do mês\n• Tipografia Unificada Fintech: escala padrão de fontes em todo o app com números tabulares alinhados e contraste aprimorado nos temas Ultravioleta e Gold Black\n• Barra Inferior e Cabeçalho Padronizados: títulos e abas protegidos contra quebra de linha em qualquer tamanho de tela",
+  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v1.9.2/FinancIA.apk"
 }
