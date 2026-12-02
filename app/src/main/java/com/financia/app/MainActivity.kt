@@ -68,6 +68,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.financia.app.core.notifications.BillReminderNotifier
 import com.financia.app.core.security.BiometricAuthHelper
+import com.financia.app.core.widget.FinancIAWidgetProvider
 import com.financia.app.ui.FinancIAViewModel
 import com.financia.app.ui.components.UpdateDialog
 import com.financia.app.ui.screens.AdvisorChatScreen
@@ -126,6 +127,9 @@ fun FinancIAAppRoot(
     val loans by viewModel.loans.collectAsState()
     val savingsGoals by viewModel.savingsGoals.collectAsState()
     val creditCards by viewModel.creditCards.collectAsState()
+    val creditCardSummaries by viewModel.creditCardSummaries.collectAsState()
+    val annualSummary by viewModel.annualSummary.collectAsState()
+    val spendingAlerts by viewModel.spendingAlerts.collectAsState()
     val receivables by viewModel.receivables.collectAsState()
     val wishlist by viewModel.wishlist.collectAsState()
     val achievements by viewModel.achievements.collectAsState()
@@ -156,6 +160,10 @@ fun FinancIAAppRoot(
                 loans = loans
             )
         }
+    }
+
+    LaunchedEffect(uiState.isPrivacyMode) {
+        FinancIAWidgetProvider.refreshWidgets(context)
     }
 
     LaunchedEffect(uiState.lastDeletedTransaction) {
@@ -480,6 +488,10 @@ fun FinancIAAppRoot(
                         savingsGoals = savingsGoals,
                         wishlist = wishlist,
                         creditCards = creditCards,
+                        creditCardSummaries = creditCardSummaries,
+                        annualSummary = annualSummary,
+                        spendingAlerts = spendingAlerts,
+                        dashboardVisibility = uiState.dashboardVisibility,
                         categoryBudgets = categoryBudgets,
                         selectedMonth = uiState.selectedMonth,
                         selectedYear = uiState.selectedYear,
@@ -589,6 +601,8 @@ fun FinancIAAppRoot(
                         isPrivacyMode = uiState.isPrivacyMode,
                         isBiometricEnabled = isBiometricEnabled,
                         themeMode = uiState.themeMode,
+                        dashboardVisibility = uiState.dashboardVisibility,
+                        onUpdateDashboardVisibility = viewModel::updateDashboardVisibility,
                         onSaveProfile = viewModel::saveUserProfileConfig,
                         onCreateOrJoinSharedSpace = viewModel::createOrJoinSharedSpace,
                         onLeaveSharedSpace = viewModel::leaveSharedSpace,

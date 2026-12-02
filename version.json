@@ -1,7 +1,7 @@
 {
-  "versionCode": 15,
-  "versionName": "1.9.4",
-  "title": "FinancIA v1.9.4 — Fatura Automática do Cartão de Crédito (100% Isolada de Empréstimos e Pix)",
-  "notes": "• Fatura do Cartão Atualizada Automaticamente: ao lançar, editar ou excluir despesas no Cartão de Crédito, o valor da fatura e o limite disponível atualizam em tempo real no mês\n• Filtro Estrito por Cartão de Crédito: empréstimos, financiamentos, renegociações, contas fixas, Pix, débito, dinheiro e receitas nunca se misturam na fatura\n• Seleção Direta do Cartão no Lançamento e Edição: seus cartões cadastrados aparecem no topo da seleção ao escolher 'Cartão de Crédito', com vínculo automático inteligente\n• Pagamento de Fatura Integrado: ao pagar total ou parcialmente a fatura, o valor é deduzido corretamente e o limite é liberado na hora",
-  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v1.9.4/FinancIA.apk"
+  "versionCode": 16,
+  "versionName": "2.0.0",
+  "title": "FinancIA v2.0.0 — Extrato & Fechamento Real de Cartão, Leitor de Boletos Offline, Balanço Anual, Acerto do Casal e Tela Inicial Personalizável",
+  "notes": "• Extrato Detalhado do Cartão + Editar/Excluir: toque em qualquer cartão para ver apenas as compras daquela fatura, melhor dia de compra, projeção das próximas 3 faturas e editar/excluir o cartão\n• Ciclo Real de Fechamento da Fatura: compras feitas após o dia de fechamento entram automaticamente na fatura do mês seguinte\n• Personalizar Tela Inicial (Configurações): ligue ou desligue os cards do Início para deixar o app limpo e sob medida\n• Acerto Automático do Casal + WhatsApp: calcula exatamente quem pagou a mais e quanto transferir para zerar o mês\n• Leitor de Boletos Offline (FEBRABAN): cole o código de barras (44/47/48 dígitos) para preencher valor, vencimento e categoria em 1 segundo\n• Balanço Anual Consolidado: receitas, despesas, taxa de poupança, mês mais econômico e top categorias do ano\n• Alertas Inteligentes: avisa sobre possíveis cobranças duplicadas em 24h ou gastos acima da média\n• Widget Aprimorado: respeita o Modo Privacidade e abre direto o Lançar IA no botão '+'",
+  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.0/FinancIA.apk"
 }

@@ -8,8 +8,14 @@ import androidx.lifecycle.viewModelScope
 import com.financia.app.core.importer.BankStatementImporter
 import com.financia.app.core.update.AppUpdateInfo
 import com.financia.app.core.update.GitHubUpdateChecker
+import com.financia.app.core.util.AnnualSummary
+import com.financia.app.core.util.AnnualSummaryCalculator
 import com.financia.app.core.util.AppPreferences
 import com.financia.app.core.util.CreditCardInvoiceCalculator
+import com.financia.app.core.util.CreditCardMonthlySummary
+import com.financia.app.core.util.DashboardVisibilityConfig
+import com.financia.app.core.util.SpendingAlert
+import com.financia.app.core.util.SpendingAnomalyDetector
 import com.financia.app.data.model.AchievementBadge
 import com.financia.app.data.model.AiExtractedTransaction
 import com.financia.app.data.model.ChatMessage
@@ -63,6 +69,7 @@ data class FinancIAUiState(
     val isPrivacyMode: Boolean = false,
     val themeMode: AppThemeMode = AppThemeMode.EMERALD_DARK,
     val isViewingSharedCoupleSpace: Boolean = false,
+    val dashboardVisibility: DashboardVisibilityConfig = DashboardVisibilityConfig(),
     val lastDeletedTransaction: FinancialTransaction? = null,
     // OTA Update States
     val updateInfo: AppUpdateInfo? = null,
@@ -88,7 +95,8 @@ class FinancIAViewModel @Inject constructor(
         FinancIAUiState(
             isViewingSharedCoupleSpace = appPreferences.isViewingSharedCoupleSpace,
             isPrivacyMode = appPreferences.isPrivacyMode,
-            themeMode = AppThemeMode.fromName(appPreferences.lastThemeMode)
+            themeMode = AppThemeMode.fromName(appPreferences.lastThemeMode),
+            dashboardVisibility = appPreferences.getDashboardVisibility()
         )
     )
     val uiState: StateFlow<FinancIAUiState> = _uiState.asStateFlow()
@@ -252,15 +260,61 @@ class FinancIAViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /**
+     * Resumo completo de cada cartão de crédito (fatura real pelo dia de fechamento,
+     * lista exclusiva de compras no crédito do ciclo e projeção das próximas 3 faturas).
+     */
+    val creditCardSummaries: StateFlow<Map<String, CreditCardMonthlySummary>> = combine(
+        rawCreditCards,
+        allTransactions,
+        _uiState
+    ) { cards, allTx, state ->
+        CreditCardInvoiceCalculator.buildCardSummariesForCycle(
+            cards = cards,
+            allTransactions = allTx,
+            selectedMonth = state.selectedMonth,
+            selectedYear = state.selectedYear
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    /**
      * Cartões de crédito com a fatura calculada automaticamente a partir das despesas
-     * exclusivamente lançadas no "Cartão de Crédito" do mês selecionado (sem misturar
-     * empréstimos, financiamentos, contas fixas, Pix ou débito).
+     * exclusivamente lançadas no "Cartão de Crédito" do ciclo do mês selecionado.
      */
     val creditCards: StateFlow<List<CreditCardItem>> = combine(
         rawCreditCards,
-        currentMonthTransactions
-    ) { cards, monthTx ->
-        CreditCardInvoiceCalculator.enrichCardsWithMonthlyInvoices(cards, monthTx)
+        creditCardSummaries
+    ) { rawCards, summaries ->
+        rawCards.map { card -> summaries[card.id]?.card ?: card }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /**
+     * Balanço consolidado do ano selecionado.
+     */
+    val annualSummary: StateFlow<AnnualSummary> = combine(
+        allTransactions,
+        _uiState
+    ) { allTx, state ->
+        AnnualSummaryCalculator.calculate(allTx, state.selectedYear)
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        AnnualSummaryCalculator.calculate(emptyList(), Calendar.getInstance().get(Calendar.YEAR))
+    )
+
+    /**
+     * Alertas inteligentes de possíveis lançamentos duplicados e variações acima da média.
+     */
+    val spendingAlerts: StateFlow<List<SpendingAlert>> = combine(
+        currentMonthTransactions,
+        allTransactions,
+        _uiState
+    ) { monthTx, allTx, state ->
+        SpendingAnomalyDetector.detect(
+            currentMonthTransactions = monthTx,
+            allTransactions = allTx,
+            selectedMonth = state.selectedMonth,
+            selectedYear = state.selectedYear
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val monthlyBudget: StateFlow<Double> = currentUser
@@ -418,6 +472,11 @@ class FinancIAViewModel @Inject constructor(
         appPreferences.lastActiveTab = tabName
     }
 
+    fun updateDashboardVisibility(config: DashboardVisibilityConfig) {
+        appPreferences.saveDashboardVisibility(config)
+        _uiState.update { it.copy(dashboardVisibility = config) }
+    }
+
     fun toggleSharedCoupleView() {
         val next = !_uiState.value.isViewingSharedCoupleSpace
         appPreferences.isViewingSharedCoupleSpace = next
@@ -472,7 +531,17 @@ class FinancIAViewModel @Inject constructor(
     fun saveCreditCard(card: CreditCardItem) {
         viewModelScope.launch {
             val spaceId = activeSpaceFlow.value.second
-            transactionRepository.saveCreditCard(card, spaceId)
+            val existingBase = if (card.id.isNotBlank()) {
+                rawCreditCards.value.firstOrNull { it.id == card.id }?.currentInvoice
+            } else {
+                null
+            }
+            val safeCard = if (existingBase != null) {
+                card.copy(currentInvoice = existingBase)
+            } else {
+                card
+            }
+            transactionRepository.saveCreditCard(safeCard, spaceId)
         }
     }
 

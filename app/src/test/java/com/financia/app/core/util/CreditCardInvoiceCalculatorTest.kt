@@ -219,4 +219,70 @@ class CreditCardInvoiceCalculatorTest {
 
         assertEquals(200.0, enriched[0].currentInvoice, 0.001)
     }
+
+    @Test
+    fun testClosingDayShiftsLatePurchaseToNextMonthInvoiceAndProjectsFuture() {
+        val cardClosing25 = CreditCardItem(
+            id = "card_c25",
+            name = "Nubank Roxo",
+            limitTotal = 3000.0,
+            closingDay = 25,
+            dueDay = 5,
+            currentInvoice = 0.0
+        )
+
+        val calBefore = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.NOVEMBER, 20, 12, 0, 0)
+        }
+        val calAfter = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.NOVEMBER, 27, 12, 0, 0)
+        }
+        val calJan = java.util.Calendar.getInstance().apply {
+            set(2027, java.util.Calendar.JANUARY, 10, 12, 0, 0)
+        }
+
+        val allTx = listOf(
+            FinancialTransaction(
+                id = "p_nov",
+                title = "Compra dia 20/11",
+                amount = 100.0,
+                type = TransactionType.EXPENSE.name,
+                paymentMethod = "Cartão de Crédito",
+                accountName = "Nubank Roxo",
+                dateTimestamp = calBefore.timeInMillis
+            ),
+            FinancialTransaction(
+                id = "p_after_close",
+                title = "Compra dia 27/11 (após fechamento 25)",
+                amount = 250.0,
+                type = TransactionType.EXPENSE.name,
+                paymentMethod = "Cartão de Crédito",
+                accountName = "Nubank Roxo",
+                dateTimestamp = calAfter.timeInMillis
+            ),
+            FinancialTransaction(
+                id = "p_jan",
+                title = "Parcela Jan",
+                amount = 80.0,
+                type = TransactionType.EXPENSE.name,
+                paymentMethod = "Cartão de Crédito",
+                accountName = "Nubank Roxo",
+                dateTimestamp = calJan.timeInMillis
+            )
+        )
+
+        val novSummaries = CreditCardInvoiceCalculator.buildCardSummariesForCycle(
+            cards = listOf(cardClosing25),
+            allTransactions = allTx,
+            selectedMonth = java.util.Calendar.NOVEMBER,
+            selectedYear = 2026
+        )
+        val novSummary = novSummaries["card_c25"]!!
+        assertEquals(100.0, novSummary.card.currentInvoice, 0.001)
+        assertEquals(1, novSummary.invoiceItems.size)
+        assertEquals(26, novSummary.bestPurchaseDay)
+        // Próximo mês (Dez) deve conter a compra de 27/11 (250.0) e Jan (80.0)
+        assertEquals(250.0, novSummary.next3MonthsProjection[0].second, 0.001)
+        assertEquals(80.0, novSummary.next3MonthsProjection[1].second, 0.001)
+    }
 }

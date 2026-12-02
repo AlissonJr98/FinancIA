@@ -7,10 +7,19 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
+data class DashboardVisibilityConfig(
+    val showCreditCards: Boolean = true,
+    val showCalendar: Boolean = true,
+    val showSavingsGoals: Boolean = true,
+    val showFutureProjection: Boolean = true,
+    val showWishlist: Boolean = true,
+    val showRule503020: Boolean = true,
+    val showSixMonthsChart: Boolean = true
+)
+
 /**
  * Armazena preferências locais de sessão do usuário (último modo Casal/Pessoal,
- * última aba aberta, modo privacidade e último tema) para que o app reabra
- * exatamente no estado em que o usuário saiu.
+ * última aba aberta, modo privacidade, último tema e visibilidade dos blocos do Início).
  */
 @Singleton
 class AppPreferences @Inject constructor(
@@ -44,6 +53,28 @@ class AppPreferences @Inject constructor(
             prefs.edit().putString(KEY_THEME_MODE, value).apply()
         }
 
+    fun getDashboardVisibility(): DashboardVisibilityConfig = DashboardVisibilityConfig(
+        showCreditCards = prefs.getBoolean(KEY_SHOW_CREDIT_CARDS, true),
+        showCalendar = prefs.getBoolean(KEY_SHOW_CALENDAR, true),
+        showSavingsGoals = prefs.getBoolean(KEY_SHOW_SAVINGS_GOALS, true),
+        showFutureProjection = prefs.getBoolean(KEY_SHOW_FUTURE_PROJECTION, true),
+        showWishlist = prefs.getBoolean(KEY_SHOW_WISHLIST, true),
+        showRule503020 = prefs.getBoolean(KEY_SHOW_RULE_503020, true),
+        showSixMonthsChart = prefs.getBoolean(KEY_SHOW_SIX_MONTHS_CHART, true)
+    )
+
+    fun saveDashboardVisibility(config: DashboardVisibilityConfig) {
+        prefs.edit()
+            .putBoolean(KEY_SHOW_CREDIT_CARDS, config.showCreditCards)
+            .putBoolean(KEY_SHOW_CALENDAR, config.showCalendar)
+            .putBoolean(KEY_SHOW_SAVINGS_GOALS, config.showSavingsGoals)
+            .putBoolean(KEY_SHOW_FUTURE_PROJECTION, config.showFutureProjection)
+            .putBoolean(KEY_SHOW_WISHLIST, config.showWishlist)
+            .putBoolean(KEY_SHOW_RULE_503020, config.showRule503020)
+            .putBoolean(KEY_SHOW_SIX_MONTHS_CHART, config.showSixMonthsChart)
+            .apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "financia_ui_prefs"
         private const val KEY_VIEWING_SHARED_SPACE = "is_viewing_shared_couple_space"
@@ -51,5 +82,18 @@ class AppPreferences @Inject constructor(
         private const val KEY_PRIVACY_MODE = "is_privacy_mode"
         private const val KEY_THEME_MODE = "last_theme_mode"
         private const val DEFAULT_TAB = "DASHBOARD"
+
+        private const val KEY_SHOW_CREDIT_CARDS = "dash_show_credit_cards"
+        private const val KEY_SHOW_CALENDAR = "dash_show_calendar"
+        private const val KEY_SHOW_SAVINGS_GOALS = "dash_show_savings_goals"
+        private const val KEY_SHOW_FUTURE_PROJECTION = "dash_show_future_projection"
+        private const val KEY_SHOW_WISHLIST = "dash_show_wishlist"
+        private const val KEY_SHOW_RULE_503020 = "dash_show_rule_503020"
+        private const val KEY_SHOW_SIX_MONTHS_CHART = "dash_show_six_months_chart"
+
+        fun isPrivacyModeEnabled(context: Context): Boolean {
+            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_PRIVACY_MODE, false)
+        }
     }
 }

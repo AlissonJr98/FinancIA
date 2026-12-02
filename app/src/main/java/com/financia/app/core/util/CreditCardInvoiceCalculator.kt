@@ -2,17 +2,28 @@ package com.financia.app.core.util
 
 import com.financia.app.data.model.CreditCardItem
 import com.financia.app.data.model.FinancialTransaction
+import java.text.DateFormatSymbols
 import java.text.Normalizer
+import java.util.Calendar
 import java.util.Locale
 
+data class CreditCardMonthlySummary(
+    val card: CreditCardItem,
+    val invoiceItems: List<FinancialTransaction>,
+    val next3MonthsProjection: List<Pair<String, Double>>,
+    val bestPurchaseDay: Int
+)
+
 /**
- * Calcula dinamicamente a fatura de cada Cartão de Crédito a partir das despesas do mês.
+ * Calcula dinamicamente a fatura de cada Cartão de Crédito a partir das despesas,
+ * respeitando o ciclo real de fechamento (`closingDay`) e projeção futura de parcelas.
  *
  * Regras estritas:
  * - Considera SOMENTE despesas (nunca receitas) com forma de pagamento "Cartão de Crédito".
  * - NUNCA mistura empréstimos, financiamentos, renegociações, contas fixas vinculadas,
  *   Pix, Cartão de Débito, Dinheiro ou Boleto.
- * - Deduz automaticamente pagamentos de fatura registrados no mesmo mês para aquele cartão.
+ * - Compras feitas APÓS o dia de fechamento (`day > closingDay`) entram na fatura do mês seguinte.
+ * - Deduz automaticamente pagamentos de fatura registrados no mês da fatura.
  */
 object CreditCardInvoiceCalculator {
 
@@ -67,6 +78,30 @@ object CreditCardInvoiceCalculator {
     }
 
     /**
+     * Retorna o "Melhor dia de compra" (dia imediatamente após o fechamento da fatura).
+     */
+    fun bestPurchaseDay(closingDay: Int): Int {
+        val clamped = closingDay.coerceIn(1, 31)
+        return if (clamped >= 31) 1 else clamped + 1
+    }
+
+    /**
+     * Determina em qual ciclo de fatura (ano, mês 0..11) uma compra no cartão cai,
+     * considerando o dia de fechamento (`closingDay`).
+     * Compras com `day > closingDay` avançam para a fatura do mês seguinte.
+     */
+    fun billingCycleForPurchase(dateTimestamp: Long, closingDay: Int): Pair<Int, Int> {
+        val cal = Calendar.getInstance().apply { timeInMillis = dateTimestamp }
+        val day = cal.get(Calendar.DAY_OF_MONTH)
+        val safeClosing = closingDay.coerceIn(1, 31)
+        if (day > safeClosing) {
+            cal.set(Calendar.DAY_OF_MONTH, 1)
+            cal.add(Calendar.MONTH, 1)
+        }
+        return cal.get(Calendar.YEAR) to cal.get(Calendar.MONTH)
+    }
+
+    /**
      * Retorna true somente se a transação for uma compra legítima no Cartão de Crédito,
      * excluindo estritamente receitas, empréstimos, financiamentos, renegociações,
      * contas fixas de molde e pagamentos de fatura.
@@ -113,12 +148,10 @@ object CreditCardInvoiceCalculator {
 
         val normAccount = normalize(tx.accountName)
 
-        // 1. Match exato pelo nome do cartão
         if (normAccount.isNotBlank()) {
             cards.firstOrNull { normalize(it.name) == normAccount }?.let { return it }
         }
 
-        // 2. Match por nome contido (ex: "Nubank" dentro de "Nubank Roxo" ou vice-versa)
         if (normAccount.isNotBlank()) {
             cards.firstOrNull { card ->
                 val normCard = normalize(card.name)
@@ -126,13 +159,11 @@ object CreditCardInvoiceCalculator {
             }?.let { return it }
         }
 
-        // 3. Match por marca bancária reconhecida (ex: "Banco Inter" -> "Inter Black")
         val txBrand = extractBrand(tx.accountName)
         if (txBrand != null) {
             cards.firstOrNull { card -> extractBrand(card.name) == txBrand }?.let { return it }
         }
 
-        // 4. Se o usuário só possui 1 cartão cadastrado, compras no Cartão de Crédito vão para ele
         if (cards.size == 1) {
             return cards.first()
         }
@@ -141,7 +172,7 @@ object CreditCardInvoiceCalculator {
     }
 
     /**
-     * Encontra o cartão cadastrado mais compatível com um nome de conta/banco (para auto-seleção no formulário).
+     * Encontra o cartão cadastrado mais compatível com um nome de conta/banco.
      */
     fun findMatchingCardName(accountName: String, cards: List<CreditCardItem>): String? {
         if (cards.isEmpty()) return null
@@ -159,8 +190,7 @@ object CreditCardInvoiceCalculator {
     }
 
     /**
-     * Retorna os cartões enriquecidos com o valor real da fatura do mês selecionado:
-     * faturaEfetiva = max(0.0, saldoInicialBase + comprasNoCartaoDeCreditoNoMes - pagamentosDeFaturaNoMes).
+     * Versão direta para um conjunto já filtrado de transações do mês (mantida por compatibilidade).
      */
     fun enrichCardsWithMonthlyInvoices(
         cards: List<CreditCardItem>,
@@ -183,6 +213,85 @@ object CreditCardInvoiceCalculator {
                 .sumOf { it.amount }
             val effectiveInvoice = (card.currentInvoice + purchasesSum - paymentsSum).coerceAtLeast(0.0)
             card.copy(currentInvoice = effectiveInvoice)
+        }
+    }
+
+    /**
+     * Constrói o resumo completo de cada cartão para o mês/ano selecionado, respeitando
+     * o dia de fechamento (`closingDay`), incluindo os itens detalhados da fatura e a
+     * projeção automática das próximas 3 faturas (parcelas futuras).
+     */
+    fun buildCardSummariesForCycle(
+        cards: List<CreditCardItem>,
+        allTransactions: List<FinancialTransaction>,
+        selectedMonth: Int,
+        selectedYear: Int
+    ): Map<String, CreditCardMonthlySummary> {
+        if (cards.isEmpty()) return emptyMap()
+
+        val ptBr = Locale("pt", "BR")
+        val shortMonths = DateFormatSymbols(ptBr).shortMonths
+
+        val cal = Calendar.getInstance()
+
+        // Prepara índice de compras elegíveis -> cartão dono
+        val cardPurchases = mutableMapOf<String, MutableList<FinancialTransaction>>()
+        cards.forEach { cardPurchases[it.id] = mutableListOf() }
+
+        allTransactions.forEach { tx ->
+            val matched = resolveCardForTransaction(tx, cards)
+            if (matched != null) {
+                cardPurchases[matched.id]?.add(tx)
+            }
+        }
+
+        return cards.associate { card ->
+            val ownedPurchases = cardPurchases[card.id].orEmpty()
+
+            fun itemsForCycle(targetYear: Int, targetMonth: Int): List<FinancialTransaction> {
+                return ownedPurchases.filter { tx ->
+                    val (cycleYear, cycleMonth) = billingCycleForPurchase(tx.dateTimestamp, card.closingDay)
+                    (cycleYear == targetYear && cycleMonth == targetMonth) ||
+                        (tx.isRecurring && (cycleYear < targetYear || (cycleYear == targetYear && cycleMonth <= targetMonth)))
+                }.sortedByDescending { it.dateTimestamp }
+            }
+
+            val currentItems = itemsForCycle(selectedYear, selectedMonth)
+            val currentPurchasesSum = currentItems.sumOf { it.amount }
+
+            val currentPaymentsSum = allTransactions.filter { tx ->
+                if (!isInvoicePaymentForCard(tx, card)) return@filter false
+                cal.timeInMillis = tx.dateTimestamp
+                cal.get(Calendar.YEAR) == selectedYear && cal.get(Calendar.MONTH) == selectedMonth
+            }.sumOf { it.amount }
+
+            val effectiveInvoice = (card.currentInvoice + currentPurchasesSum - currentPaymentsSum)
+                .coerceAtLeast(0.0)
+
+            // Projeção das próximas 3 faturas (ex: Jan, Fev, Mar)
+            val next3 = (1..3).map { offset ->
+                val projCal = Calendar.getInstance().apply {
+                    set(Calendar.YEAR, selectedYear)
+                    set(Calendar.MONTH, selectedMonth)
+                    set(Calendar.DAY_OF_MONTH, 1)
+                    add(Calendar.MONTH, offset)
+                }
+                val pYear = projCal.get(Calendar.YEAR)
+                val pMonth = projCal.get(Calendar.MONTH)
+                val label = (shortMonths.getOrNull(pMonth) ?: "")
+                    .replace(".", "")
+                    .replaceFirstChar { it.titlecase(ptBr) }
+                val total = itemsForCycle(pYear, pMonth).sumOf { it.amount }
+                label to total
+            }
+
+            val enrichedCard = card.copy(currentInvoice = effectiveInvoice)
+            card.id to CreditCardMonthlySummary(
+                card = enrichedCard,
+                invoiceItems = currentItems,
+                next3MonthsProjection = next3,
+                bestPurchaseDay = bestPurchaseDay(card.closingDay)
+            )
         }
     }
 }

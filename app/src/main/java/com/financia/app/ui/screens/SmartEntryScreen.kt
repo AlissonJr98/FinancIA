@@ -1,12 +1,15 @@
 package com.financia.app.ui.screens
 
 import android.app.Activity
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.os.Build
 import android.provider.MediaStore
 import android.speech.RecognizerIntent
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,7 +43,10 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Payment
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -65,6 +71,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.financia.app.core.util.BoletoBarcodeParser
 import com.financia.app.core.util.CreditCardInvoiceCalculator
 import com.financia.app.core.util.SmartEntryParser
 import com.financia.app.data.model.AiExtractedTransaction
@@ -126,6 +133,73 @@ fun SmartEntryScreen(
     var wasPopulatedByAi by remember { mutableStateOf(false) }
     var userManuallyPickedCategory by remember { mutableStateOf(false) }
     var isCategoryAutoDetected by remember { mutableStateOf(false) }
+    var showBoletoDialog by remember { mutableStateOf(false) }
+    var boletoInputText by remember { mutableStateOf("") }
+
+    fun applyParsedBoleto(rawCode: String): Boolean {
+        val parsed = BoletoBarcodeParser.parse(rawCode) ?: return false
+        title = parsed.title
+        if (parsed.amount > 0.0) {
+            amountText = if (parsed.amount % 1.0 == 0.0) {
+                parsed.amount.toInt().toString()
+            } else {
+                String.format(Locale.US, "%.2f", parsed.amount)
+            }
+        }
+        isIncome = false
+        selectedCategory = parsed.category.label
+        selectedNature = parsed.expenseNature
+        selectedPayment = "Boleto"
+        userManuallyPickedCategory = false
+        isCategoryAutoDetected = true
+        parsed.dueDateTimestamp?.let { selectedTimestamp = it }
+        notes = parsed.notes
+        wasPopulatedByAi = false
+        return true
+    }
+
+    if (showBoletoDialog) {
+        AlertDialog(
+            onDismissRequest = { showBoletoDialog = false },
+            title = { Text("Ler Código de Barras / Boleto") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Cole a linha digitável (47 dígitos bancários ou 48 dígitos de água/luz/internet). Valor e vencimento são extraídos offline na hora!",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    FinancIATextField(
+                        value = boletoInputText,
+                        onValueChange = { boletoInputText = it },
+                        label = "Linha Digitável / Código de Barras",
+                        placeholder = "Cole os números do boleto aqui...",
+                        singleLine = false,
+                        maxLines = 3
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (applyParsedBoleto(boletoInputText)) {
+                            showBoletoDialog = false
+                            boletoInputText = ""
+                            Toast.makeText(context, "Boleto decodificado com sucesso!", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, "Código inválido. Cole 44, 47 ou 48 dígitos.", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                ) {
+                    Text("Extrair Dados")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBoletoDialog = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
 
     val categoryOptions = remember(customCategories) {
         (TransactionCategory.entries.map { it.label } + customCategories).distinct()
@@ -362,6 +436,27 @@ fun SmartEntryScreen(
                         }
                     )
                 }
+
+                FinancIASecondaryButton(
+                    text = "Colar Código de Boleto (FEBRABAN Offline)",
+                    icon = Icons.Default.QrCodeScanner,
+                    enabled = !isProcessingAi,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        val clipText = clipboard?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+                        if (clipText.isNotBlank() && applyParsedBoleto(clipText)) {
+                            Toast.makeText(
+                                context,
+                                "Boleto lido da área de transferência com sucesso!",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            boletoInputText = clipText
+                            showBoletoDialog = true
+                        }
+                    }
+                )
 
                 if (!aiStatusMessage.isNullOrBlank()) {
                     Text(

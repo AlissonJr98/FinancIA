@@ -80,6 +80,9 @@ import androidx.compose.ui.unit.dp
 import com.financia.app.core.export.CsvReportExporter
 import com.financia.app.core.export.PdfReportExporter
 import com.financia.app.core.notifications.BankNotificationService
+import com.financia.app.core.util.CoupleSettlementCalculator
+import com.financia.app.core.util.DashboardVisibilityConfig
+import com.financia.app.core.util.SettlementDirection
 import com.financia.app.data.model.AchievementBadge
 import com.financia.app.data.model.AppCurrency
 import com.financia.app.data.model.AppLanguage
@@ -120,6 +123,8 @@ fun ProfileAndSharingScreen(
     isPrivacyMode: Boolean,
     isBiometricEnabled: Boolean,
     themeMode: AppThemeMode,
+    dashboardVisibility: DashboardVisibilityConfig = DashboardVisibilityConfig(),
+    onUpdateDashboardVisibility: (DashboardVisibilityConfig) -> Unit = {},
     onSaveProfile: (UserProfileConfig) -> Unit,
     onCreateOrJoinSharedSpace: (String, String) -> Unit,
     onLeaveSharedSpace: () -> Unit,
@@ -648,6 +653,77 @@ fun ProfileAndSharingScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+
+                                    val myDisplay = displayName.ifBlank { profileConfig.displayName }.ifBlank { "Você" }
+                                    val myPaid = expensesByAuthor.entries
+                                        .firstOrNull { it.key.equals(myDisplay, ignoreCase = true) }
+                                        ?.value ?: 0.0
+                                    val partnerEntry = expensesByAuthor.entries
+                                        .firstOrNull { !it.key.equals(myDisplay, ignoreCase = true) }
+                                    val partnerPaid = (totalMonthExpenses - myPaid).coerceAtLeast(0.0)
+                                    val partnerDisplay = partnerEntry?.key ?: "Parceiro(a)"
+
+                                    val settlement = CoupleSettlementCalculator.calculate(
+                                        totalMonthExpenses = totalMonthExpenses,
+                                        myShareFraction = myShareFraction,
+                                        myPaidAmount = myPaid,
+                                        partnerPaidAmount = partnerPaid,
+                                        myName = myDisplay,
+                                        partnerName = partnerDisplay,
+                                        locale = currency.locale
+                                    )
+
+                                    val settlementColor = when (settlement.direction) {
+                                        SettlementDirection.BALANCED -> IncomeGreen
+                                        SettlementDirection.PARTNER_OWES_ME -> MaterialTheme.colorScheme.primary
+                                        SettlementDirection.I_OWE_PARTNER -> Color(0xFFEC4899)
+                                    }
+
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = settlementColor.copy(alpha = 0.14f),
+                                        border = BorderStroke(1.dp, settlementColor.copy(alpha = 0.4f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "⚖️ Acerto Automático do Mês",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = settlementColor
+                                            )
+                                            Text(
+                                                text = settlement.summaryMessage,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                            FinancIASecondaryButton(
+                                                text = "Enviar Acerto no WhatsApp",
+                                                icon = Icons.Default.Share,
+                                                modifier = Modifier.fillMaxWidth(),
+                                                onClick = {
+                                                    val msg = CoupleSettlementCalculator.buildWhatsAppMessage(
+                                                        result = settlement,
+                                                        totalMonthExpenses = totalMonthExpenses,
+                                                        splitModeLabel = selectedSplitOption,
+                                                        locale = currency.locale
+                                                    )
+                                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                                        type = "text/plain"
+                                                        putExtra(Intent.EXTRA_TEXT, msg)
+                                                    }
+                                                    context.startActivity(
+                                                        Intent.createChooser(sendIntent, "Enviar acerto do casal").apply {
+                                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                        }
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1030,6 +1106,93 @@ fun ProfileAndSharingScreen(
                         icon = Icons.Default.FileUpload,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { showImportStatementDialog = true }
+                    )
+                }
+            }
+        }
+
+        // =========================================================================
+        // 5.6 PERSONALIZAR TELA INICIAL (ESCOLHER CARDS VISÍVEIS NO INÍCIO)
+        // =========================================================================
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Personalizar Tela Inicial (Início)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Escolha quais blocos aparecem na aba Início para deixá-la limpa e do seu jeito:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    @Composable
+                    fun VisibilityToggleRow(
+                        label: String,
+                        checked: Boolean,
+                        onToggle: (Boolean) -> Unit
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(checked = checked, onCheckedChange = onToggle)
+                        }
+                    }
+
+                    VisibilityToggleRow(
+                        label = "Cartões de Crédito",
+                        checked = dashboardVisibility.showCreditCards,
+                        onToggle = { onUpdateDashboardVisibility(dashboardVisibility.copy(showCreditCards = it)) }
+                    )
+                    VisibilityToggleRow(
+                        label = "Calendário de Vencimentos",
+                        checked = dashboardVisibility.showCalendar,
+                        onToggle = { onUpdateDashboardVisibility(dashboardVisibility.copy(showCalendar = it)) }
+                    )
+                    VisibilityToggleRow(
+                        label = "Caixinhas & Metas de Economia",
+                        checked = dashboardVisibility.showSavingsGoals,
+                        onToggle = { onUpdateDashboardVisibility(dashboardVisibility.copy(showSavingsGoals = it)) }
+                    )
+                    VisibilityToggleRow(
+                        label = "Projeção dos Próximos 3 Meses",
+                        checked = dashboardVisibility.showFutureProjection,
+                        onToggle = { onUpdateDashboardVisibility(dashboardVisibility.copy(showFutureProjection = it)) }
+                    )
+                    VisibilityToggleRow(
+                        label = "Lista de Desejos (Wishlist)",
+                        checked = dashboardVisibility.showWishlist,
+                        onToggle = { onUpdateDashboardVisibility(dashboardVisibility.copy(showWishlist = it)) }
+                    )
+                    VisibilityToggleRow(
+                        label = "Termômetro Fixas vs. Variáveis (50-30-20)",
+                        checked = dashboardVisibility.showRule503020,
+                        onToggle = { onUpdateDashboardVisibility(dashboardVisibility.copy(showRule503020 = it)) }
+                    )
+                    VisibilityToggleRow(
+                        label = "Gráfico Comparativo (6 Meses)",
+                        checked = dashboardVisibility.showSixMonthsChart,
+                        onToggle = { onUpdateDashboardVisibility(dashboardVisibility.copy(showSixMonthsChart = it)) }
                     )
                 }
             }
