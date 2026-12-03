@@ -100,7 +100,7 @@ fun AdvisorChatScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = if (isCoupleMode) {
-                            "Consultor IA • Conta Casal ($sharedSpaceId)"
+                            "Consultor IA • Conta Conjunta ($sharedSpaceId)"
                         } else {
                             "Consultor IA • Conta Pessoal"
                         },
@@ -109,7 +109,7 @@ fun AdvisorChatScreen(
                     )
                     Text(
                         text = if (isCoupleMode) {
-                            "Analisa e lança gastos apenas na Conta Casal (histórico separado)."
+                            "Analisa e lança gastos apenas na Conta Conjunta (histórico separado)."
                         } else {
                             "Analisa e lança gastos apenas na sua Conta Pessoal."
                         },

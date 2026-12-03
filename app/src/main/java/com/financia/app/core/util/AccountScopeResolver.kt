@@ -48,8 +48,16 @@ object AccountScopeResolver {
      */
     fun defaultBankAccountOptions(isCoupleMode: Boolean): List<String> {
         return BankAccountOption.entries
-            .filter { option -> isCoupleMode || option != BankAccountOption.CONTA_CASAL }
+            .filter { option ->
+                option != BankAccountOption.CONTAS_FIXAS &&
+                    (isCoupleMode || option != BankAccountOption.CONTA_CASAL)
+            }
             .map { it.label }
+    }
+
+    private fun isJointAccountLabel(value: String): Boolean {
+        return value.equals(BankAccountOption.CONTA_CASAL.label, ignoreCase = true) ||
+            value.equals("Conta Conjunta Casal", ignoreCase = true)
     }
 
     /**
@@ -64,7 +72,7 @@ object AccountScopeResolver {
         val filteredCustom = customAccounts
             .map { it.trim() }
             .filter {
-                it.isNotBlank() && (isCoupleMode || !it.equals(BankAccountOption.CONTA_CASAL.label, ignoreCase = true))
+                it.isNotBlank() && (isCoupleMode || !isJointAccountLabel(it))
             }
         return if (isCoupleMode) {
             (listOf(BankAccountOption.CONTA_CASAL.label) + creditCards.map { it.name } + filteredCustom + defaultAccounts).distinct()
@@ -88,7 +96,7 @@ object AccountScopeResolver {
     }
 
     /**
-     * Impede que uma transação no Modo Pessoal seja salva com "Conta Conjunta Casal"
+     * Impede que uma transação no Modo Pessoal seja salva com "Conta Conjunta"
      * (por exemplo, extraída automaticamente por voz/IA).
      */
     fun sanitizeAccountForMode(accountName: String, isCoupleMode: Boolean): String {
@@ -96,7 +104,7 @@ object AccountScopeResolver {
         if (trimmed.isBlank()) {
             return if (isCoupleMode) BankAccountOption.CONTA_CASAL.label else BankAccountOption.NUBANK.label
         }
-        if (!isCoupleMode && trimmed.equals(BankAccountOption.CONTA_CASAL.label, ignoreCase = true)) {
+        if (!isCoupleMode && isJointAccountLabel(trimmed)) {
             return BankAccountOption.NUBANK.label
         }
         return trimmed

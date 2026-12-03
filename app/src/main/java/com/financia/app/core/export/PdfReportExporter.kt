@@ -167,7 +167,8 @@ object PdfReportExporter {
             val sign = if (tx.isIncome) "+ " else "- "
             canvas.drawText(dStr, 38f, y, bodyPaint)
             canvas.drawText(tx.title.take(28), 105f, y, bodyPaint)
-            canvas.drawText("${tx.category.take(16)} (${tx.accountName.take(10)})", 285f, y, bodyPaint)
+            val accountOrFixed = if (tx.isFixedBillEntry) "Fixa" else tx.accountName.take(10)
+            canvas.drawText("${tx.category.take(16)} ($accountOrFixed)", 285f, y, bodyPaint)
             canvas.drawText(
                 "$sign${brl.format(tx.amount)}",
                 465f,

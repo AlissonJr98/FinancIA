@@ -361,7 +361,7 @@ fun SmartEntryScreen(
                 )
                 Text(
                     text = if (isCoupleMode) {
-                        "Lançando na Conta Casal ($sharedSpaceId) • separado da Pessoal"
+                        "Lançando na Conta Conjunta ($sharedSpaceId) • separado da Pessoal"
                     } else {
                         "Lançando na Conta Pessoal • exclusivo seu"
                     },
@@ -546,7 +546,7 @@ fun SmartEntryScreen(
                 if (frequentTemplates.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "⚡ Repetir gasto frequente (${if (isCoupleMode) "Casal" else "Pessoal"})",
+                            text = "⚡ Repetir gasto frequente (${if (isCoupleMode) "Conta Conjunta" else "Pessoal"})",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.SemiBold
@@ -701,7 +701,7 @@ fun SmartEntryScreen(
                         },
                         label = {
                             Text(
-                                text = if (isCoupleMode) "÷ 2 (Casal)" else "÷ 2",
+                                text = if (isCoupleMode) "÷ 2 (Conjunta)" else "÷ 2",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,

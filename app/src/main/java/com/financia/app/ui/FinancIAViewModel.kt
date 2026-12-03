@@ -484,8 +484,8 @@ class FinancIAViewModel @Inject constructor(
             ),
             AchievementBadge(
                 id = "couple_mode",
-                title = "Casal & Família Sincronizados",
-                description = "Ativou o Espaço Compartilhado em tempo real",
+                title = "Conta Conjunta Sincronizada",
+                description = "Ativou a Conta Conjunta em tempo real",
                 emoji = "💑",
                 isUnlocked = profile.sharedSpaceId.isNotBlank()
             )
@@ -985,7 +985,7 @@ class FinancIAViewModel @Inject constructor(
                 authorName = userProfileConfig.value.displayName
             )
             transactionRepository.addTransaction(tx, spaceId)
-            val destLabel = if (isCoupleMode) "Conta Casal" else "Conta Pessoal"
+            val destLabel = if (isCoupleMode) "Conta Conjunta" else "Conta Pessoal"
             _uiState.update { it.copy(pendingAiDraft = null, aiStatusMessage = "Lançamento salvo na $destLabel!") }
         }
     }
@@ -1086,6 +1086,17 @@ class FinancIAViewModel @Inject constructor(
         }
     }
 
+    fun updateFixedBillAmountForMonth(bill: FixedBillTemplate, monthKey: String, amount: Double) {
+        viewModelScope.launch {
+            transactionRepository.updateFixedBillAmountForMonth(
+                bill = bill,
+                monthKey = monthKey,
+                amountForThisMonth = amount,
+                sharedSpaceId = currentActiveSpaceId()
+            )
+        }
+    }
+
     fun payFixedBillForMonth(bill: FixedBillTemplate, monthKey: String, amount: Double) {
         viewModelScope.launch {
             transactionRepository.payFixedBillForMonth(
@@ -1093,6 +1104,16 @@ class FinancIAViewModel @Inject constructor(
                 monthKey = monthKey,
                 amountForThisMonth = amount,
                 targetTimestamp = selectedMonthTimestamp(),
+                sharedSpaceId = currentActiveSpaceId()
+            )
+        }
+    }
+
+    fun unpayFixedBillForMonth(bill: FixedBillTemplate, monthKey: String) {
+        viewModelScope.launch {
+            transactionRepository.unpayFixedBillForMonth(
+                bill = bill,
+                monthKey = monthKey,
                 sharedSpaceId = currentActiveSpaceId()
             )
         }
@@ -1276,7 +1297,7 @@ class FinancIAViewModel @Inject constructor(
             }
 
             val spaceContextInstruction = if (spaceId.isNotBlank()) {
-                "Contexto ativo: CONTA CASAL compartilhada ($spaceId). Considere apenas os dados desta conta do casal."
+                "Contexto ativo: CONTA CONJUNTA compartilhada ($spaceId). Considere apenas os dados desta conta conjunta."
             } else {
                 "Contexto ativo: CONTA PESSOAL individual. Considere apenas os dados pessoais do usuário."
             }

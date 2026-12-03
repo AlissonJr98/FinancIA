@@ -1,7 +1,7 @@
 {
-  "versionCode": 18,
-  "versionName": "2.0.2",
-  "title": "FinancIA v2.0.2 — Contas Pessoal e Casal 100% Separadas + Melhorias",
-  "notes": "• Separação 100% entre Conta Pessoal e Conta Casal: lançamentos, cartões, contas fixas, empréstimos, metas, orçamento mensal, limites por categoria, contas/categorias personalizadas, chat IA, alertas e widget agora são totalmente independentes e nunca se misturam\n• Seletor Fixo no Topo: barra limpa [Conta Pessoal | Conta Casal] em todas as abas (sem botões duplicados)\n• Mover Lançamento entre Contas: corrija em 1 toque um item lançado na conta errada pelo modal de edição\n• Regra do Casal Sincronizada: divisão 50/50 ou proporcional e rendas sincronizadas em tempo real entre os dois celulares\n• Tema Carvão & Ouro Oficial: paleta alinhada às cores exatas da nova logo do app\n• Lançamentos Frequentes em 1 Toque: sugestões automáticas dos seus gastos mais repetidos em Lançar IA\n• Encerrar Recorrência sem Apagar Histórico: pause assinaturas a partir do mês atual mantendo meses anteriores\n• Exportação do Balanço Anual (PDF & CSV) nas Configurações + alertas de vencimento de faturas de cartão",
-  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.2/FinancIA.apk"
+  "versionCode": 19,
+  "versionName": "2.0.3",
+  "title": "FinancIA v2.0.3 — Contas Fixas Aprimoradas & Conta Conjunta Mais Limpa",
+  "notes": "• Contas Fixas sem baixa automática: informar ou editar o valor do mês mantém a conta como Pendente até você tocar em \"Marcar Pago\" (com opção de \"Desmarcar Pago\" preservando o valor)\n• Contas Fixas sem vínculo de banco: lançamentos de contas fixas aparecem marcados como \"Fixa\" no extrato/PDF e agrupados no card próprio \"Contas Fixas\" em Movimentação por Conta\n• Conta Conjunta renomeada e mais limpa: \"Modo Casal\" renomeado para \"Conta Conjunta\" em todo o app, bloco redundante removido do Perfil e código de compartilhamento exibido somente dentro da Conta Conjunta",
+  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.3/FinancIA.apk"
 }

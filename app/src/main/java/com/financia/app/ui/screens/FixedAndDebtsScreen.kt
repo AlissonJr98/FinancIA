@@ -29,8 +29,10 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.WaterDrop
@@ -92,7 +94,9 @@ fun FixedAndDebtsScreen(
     savingsGoals: List<SavingsGoal>,
     receivables: List<ReceivableItem>,
     onSaveFixedBill: (FixedBillTemplate) -> Unit,
+    onUpdateFixedBillAmountForMonth: (FixedBillTemplate, String, Double) -> Unit = { _, _, _ -> },
     onPayFixedBillForMonth: (FixedBillTemplate, String, Double) -> Unit,
+    onUnpayFixedBillForMonth: (FixedBillTemplate, String) -> Unit = { _, _ -> },
     onDeleteFixedBill: (String) -> Unit,
     onSaveLoanContract: (LoanContract) -> Unit,
     onPayOrAmortizeLoan: (LoanContract, Int, Double, String, Boolean) -> Unit,
@@ -121,7 +125,8 @@ fun FixedAndDebtsScreen(
     var activeSection by remember { mutableIntStateOf(0) }
 
     var showAddFixedBillDialog by remember { mutableStateOf(false) }
-    var billToPayDialog by remember { mutableStateOf<FixedBillTemplate?>(null) }
+    var billToEditAmountDialog by remember { mutableStateOf<FixedBillTemplate?>(null) }
+    var markPaidAfterSavingAmount by remember { mutableStateOf(false) }
 
     var showAddLoanDialog by remember { mutableStateOf(false) }
     var loanToAmortizeDialog by remember { mutableStateOf<LoanContract?>(null) }
@@ -211,20 +216,34 @@ fun FixedAndDebtsScreen(
         )
     }
 
-    // --- Modal: Informar Valor do Mês e Pagar Conta Fixa ---
-    if (billToPayDialog != null) {
-        val bill = billToPayDialog!!
+    // --- Modal: Informar/Editar Valor do Mês (SEM dar baixa automática como paga!) ---
+    if (billToEditAmountDialog != null) {
+        val bill = billToEditAmountDialog!!
         val initialVal = bill.amountForMonth(monthKey).takeIf { it > 0 }?.toString() ?: ""
         var monthAmountText by remember(bill) { mutableStateOf(initialVal) }
         val avgPrev = bill.averagePreviousAmount(monthKey)
 
         AlertDialog(
-            onDismissRequest = { billToPayDialog = null },
-            title = { Text("Valor de ${bill.name} em $currentMonthLabel") },
+            onDismissRequest = {
+                billToEditAmountDialog = null
+                markPaidAfterSavingAmount = false
+            },
+            title = {
+                Text(
+                    if (markPaidAfterSavingAmount) "Pagar ${bill.name} em $currentMonthLabel"
+                    else "Valor de ${bill.name} em $currentMonthLabel"
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Qual foi o valor da conta de ${bill.name} neste mês? Ao confirmar, ela será marcada como Paga ✅ e somada às despesas fixas de $currentMonthLabel.",
+                        text = if (markPaidAfterSavingAmount) {
+                            "Informe o valor final para marcar ${bill.name} como Paga ✅ e lançar nas despesas de $currentMonthLabel."
+                        } else if (bill.isPaidInMonth(monthKey)) {
+                            "Atualize o valor de ${bill.name} neste mês. A despesa vinculada também será atualizada."
+                        } else {
+                            "Informe o valor da conta de ${bill.name} neste mês. Ela continuará como Pendente até você tocar em \"Marcar Pago\" quando realmente pagar."
+                        },
                         style = MaterialTheme.typography.bodySmall
                     )
                     if (avgPrev > 0) {
@@ -250,16 +269,26 @@ fun FixedAndDebtsScreen(
                     onClick = {
                         val amt = monthAmountText.replace(",", ".").toDoubleOrNull() ?: 0.0
                         if (amt > 0.0) {
-                            onPayFixedBillForMonth(bill, monthKey, amt)
-                            billToPayDialog = null
+                            if (markPaidAfterSavingAmount) {
+                                onPayFixedBillForMonth(bill, monthKey, amt)
+                            } else {
+                                onUpdateFixedBillAmountForMonth(bill, monthKey, amt)
+                            }
+                            billToEditAmountDialog = null
+                            markPaidAfterSavingAmount = false
                         }
                     }
                 ) {
-                    Text("Confirmar e Lançar no Mês")
+                    Text(if (markPaidAfterSavingAmount) "Confirmar Pagamento" else "Salvar Valor")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { billToPayDialog = null }) {
+                TextButton(
+                    onClick = {
+                        billToEditAmountDialog = null
+                        markPaidAfterSavingAmount = false
+                    }
+                ) {
                     Text("Cancelar")
                 }
             }
@@ -793,7 +822,7 @@ fun FixedAndDebtsScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Suas contas fixas (Água, Luz, Internet, Aluguel) ficam salvas aqui todo mês. Quando a conta chegar, toque em 'Informar Valor' para lançar o valor exato daquele mês!",
+                                text = "Cadastre o valor da conta assim que ela chegar (sem dar baixa). Quando pagar de verdade, toque em 'Marcar Pago'!",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -902,7 +931,7 @@ fun FixedAndDebtsScreen(
                                 }
                             }
 
-                            if (abs(diffFromAvg) >= 1.0 && isPaid) {
+                            if (abs(diffFromAvg) >= 1.0 && monthVal > 0.0) {
                                 val comparisonText = if (diffFromAvg > 0) {
                                     "💡 Veio ${currencyFormatter.format(diffFromAvg)} acima da média anterior (${currencyFormatter.format(avgPrev)})"
                                 } else {
@@ -917,24 +946,80 @@ fun FixedAndDebtsScreen(
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Button(
-                                    onClick = { billToPayDialog = bill },
-                                    shape = RoundedCornerShape(10.dp)
+                                val hasMonthValue = (bill.monthlyValues[monthKey] ?: 0.0) > 0.0 || monthVal > 0.0
+                                OutlinedButton(
+                                    onClick = {
+                                        markPaidAfterSavingAmount = false
+                                        billToEditAmountDialog = bill
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.CheckCircle,
+                                        imageVector = Icons.Default.Edit,
                                         contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(15.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        if (isPaid) "Atualizar Valor"
-                                        else "Informar Valor / Pagar Mês",
+                                        text = if (hasMonthValue) "Editar Valor" else "Informar Valor",
+                                        style = MaterialTheme.typography.labelMedium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                }
+
+                                if (isPaid) {
+                                    OutlinedButton(
+                                        onClick = { onUnpayFixedBillForMonth(bill, monthKey) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Restore,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "Desmarcar Pago",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = {
+                                            if (monthVal > 0.0) {
+                                                onPayFixedBillForMonth(bill, monthKey, monthVal)
+                                            } else {
+                                                markPaidAfterSavingAmount = true
+                                                billToEditAmountDialog = bill
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "Marcar Pago",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -54,7 +54,7 @@ object CoupleSettlementCalculator {
 
         val message = when (direction) {
             SettlementDirection.BALANCED ->
-                "Contas do casal equilibradas este mês! Nenhuma transferência necessária."
+                "Conta Conjunta equilibrada este mês! Nenhuma transferência necessária."
             SettlementDirection.PARTNER_OWES_ME ->
                 "$cleanMyName pagou ${fmt.format(absDiff)} a mais que sua cota → $cleanPartner transfere ${fmt.format(absDiff)} para zerar o mês."
             SettlementDirection.I_OWE_PARTNER ->
@@ -80,7 +80,7 @@ object CoupleSettlementCalculator {
     ): String {
         val fmt = NumberFormat.getCurrencyInstance(locale)
         return buildString {
-            appendLine("💑 *Resumo de Acerto do Casal — FinancIA*")
+            appendLine("💑 *Resumo de Acerto da Conta Conjunta — FinancIA*")
             appendLine()
             appendLine("📊 Total de despesas do mês: *${fmt.format(totalMonthExpenses)}*")
             appendLine("⚖️ Regra aplicada: $splitModeLabel")

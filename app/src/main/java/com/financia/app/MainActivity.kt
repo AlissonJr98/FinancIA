@@ -98,7 +98,7 @@ enum class MainTab(val titlePt: String, val titleEn: String, val titleEs: String
     FIXED_AND_DEBTS("Fixas/Dívidas", "Bills/Debts", "Fijos/Deudas"),
     SMART_ADD("Lançar IA", "AI Entry", "Lanzar IA"),
     ADVISOR("Consultor", "Advisor", "Asesor"),
-    PROFILE("Perfil/Casal", "Profile/Couple", "Perfil/Pareja");
+    PROFILE("Perfil", "Profile", "Perfil");
 
     fun labelForLanguage(langCode: String): String = when (langCode) {
         "en-US" -> titleEn
@@ -491,7 +491,7 @@ fun FinancIAAppRoot(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Conta Casal",
+                                        text = "Conta Conjunta",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = if (isCoupleModeActive) FontWeight.Bold else FontWeight.Medium,
                                         color = if (isCoupleModeActive) coupleAccent else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -652,7 +652,9 @@ fun FinancIAAppRoot(
                             savingsGoals = savingsGoals,
                             receivables = receivables,
                             onSaveFixedBill = viewModel::saveFixedBill,
+                            onUpdateFixedBillAmountForMonth = viewModel::updateFixedBillAmountForMonth,
                             onPayFixedBillForMonth = viewModel::payFixedBillForMonth,
+                            onUnpayFixedBillForMonth = viewModel::unpayFixedBillForMonth,
                             onDeleteFixedBill = viewModel::deleteFixedBill,
                             onSaveLoanContract = viewModel::saveLoanContract,
                             onPayOrAmortizeLoan = viewModel::payOrAmortizeLoan,
@@ -747,7 +749,7 @@ fun FinancIAAppRoot(
                             if (isCoupleModeActive) {
                                 currentTab = MainTab.ADVISOR
                                 viewModel.sendAdvisorMessage(
-                                    "Faça nossa Reunião Financeira do Casal deste mês! Analise nossas despesas fixas (água, luz, moradia), gastos variáveis, empréstimos e a divisão entre nós (${profileConfig.coupleSplitMode}), e dê 3 recomendações práticas para o casal economizar e atingir nossas metas juntos."
+                                    "Faça nossa Reunião Financeira da Conta Conjunta deste mês! Analise nossas despesas fixas (água, luz, moradia), gastos variáveis, empréstimos e a divisão entre nós (${profileConfig.coupleSplitMode}), e dê 3 recomendações práticas para economizarmos e atingirmos nossas metas juntos."
                                 )
                             }
                         },

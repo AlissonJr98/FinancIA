@@ -1,6 +1,7 @@
 package com.financia.app.data.repository
 
 import com.financia.app.core.util.AccountScopeResolver
+import com.financia.app.data.model.BankAccountOption
 import com.financia.app.data.model.ChatMessage
 import com.financia.app.data.model.CoupleSplitConfig
 import com.financia.app.data.model.CoupleSplitMode
@@ -359,6 +360,53 @@ class TransactionRepository @Inject constructor(
         docRef.set(withId.toFirestoreMap()).await()
     }
 
+    private fun fixedBillTxId(billId: String, monthKey: String): String =
+        "fixed_${billId}_$monthKey".take(128)
+
+    /**
+     * Salva/atualiza apenas o valor da conta fixa para o mês selecionado, SEM alterar o status de pagamento.
+     * Se a conta já estiver marcada como paga naquele mês, atualiza também o valor da despesa vinculada.
+     */
+    suspend fun updateFixedBillAmountForMonth(
+        bill: FixedBillTemplate,
+        monthKey: String,
+        amountForThisMonth: Double,
+        sharedSpaceId: String = ""
+    ): Result<Unit> = runCatching {
+        val uid = auth.currentUser?.uid ?: error("Usuário não autenticado.")
+        val updatedMonthly = bill.monthlyValues.toMutableMap().apply {
+            put(monthKey, amountForThisMonth)
+        }
+        val updatedBill = bill.copy(monthlyValues = updatedMonthly)
+        val root = rootDoc(uid, sharedSpaceId)
+        val billRef = root.collection("fixedBills").document(bill.id)
+
+        if (!bill.isPaidInMonth(monthKey)) {
+            billRef.set(updatedBill.toFirestoreMap()).await()
+            return@runCatching
+        }
+
+        val batch = firestore.batch()
+        batch.set(billRef, updatedBill.toFirestoreMap())
+
+        val deterministicRef = root.collection("transactions").document(fixedBillTxId(bill.id, monthKey))
+        val detSnap = runCatching { deterministicRef.get().await() }.getOrNull()
+        if (detSnap != null && detSnap.exists()) {
+            batch.update(deterministicRef, "amount", amountForThisMonth)
+        } else {
+            val legacyQuery = runCatching {
+                root.collection("transactions")
+                    .whereEqualTo("fixedBillId", bill.id)
+                    .get()
+                    .await()
+            }.getOrNull()
+            legacyQuery?.documents
+                ?.filter { doc -> doc.getString("title").orEmpty().contains(monthKey) }
+                ?.forEach { doc -> batch.update(doc.reference, "amount", amountForThisMonth) }
+        }
+        batch.commit().await()
+    }
+
     suspend fun payFixedBillForMonth(
         bill: FixedBillTemplate,
         monthKey: String,
@@ -378,31 +426,83 @@ class TransactionRepository @Inject constructor(
             paidMonths = updatedPaid
         )
 
+        val root = rootDoc(uid, sharedSpaceId)
+        val billRef = root.collection("fixedBills").document(bill.id)
+        val txId = fixedBillTxId(bill.id, monthKey)
+        val txDoc = root.collection("transactions").document(txId)
+        val existingTx = runCatching { txDoc.get().await() }.getOrNull()
+
         val batch = firestore.batch()
-        val billRef = rootDoc(uid, sharedSpaceId).collection("fixedBills").document(bill.id)
-        val txDoc = rootDoc(uid, sharedSpaceId).collection("transactions").document()
-
-        val tx = FinancialTransaction(
-            id = txDoc.id,
-            title = "${bill.name} (Conta Fixa $monthKey)",
-            amount = amountForThisMonth,
-            type = TransactionType.EXPENSE.name,
-            category = bill.category,
-            dateTimestamp = targetTimestamp,
-            paymentMethod = "Boleto / Pix",
-            notes = "Conta fixa mensal vencimento dia ${bill.dueDay}",
-            createdByAi = false,
-            isRecurring = false,
-            installmentCount = 1,
-            installmentIndex = 1,
-            expenseNature = ExpenseNature.FIXED.name,
-            fixedBillId = bill.id,
-            authorName = currentAuthorName(),
-            authorUid = uid
-        )
-
         batch.set(billRef, updatedBill.toFirestoreMap())
-        batch.set(txDoc, tx.toFirestoreMap())
+
+        if (existingTx != null && existingTx.exists()) {
+            batch.update(
+                txDoc,
+                mapOf(
+                    "amount" to amountForThisMonth,
+                    "accountName" to BankAccountOption.CONTAS_FIXAS.label,
+                    "expenseNature" to ExpenseNature.FIXED.name,
+                    "dateTimestamp" to targetTimestamp
+                )
+            )
+        } else {
+            val tx = FinancialTransaction(
+                id = txId,
+                title = "${bill.name} (Conta Fixa $monthKey)",
+                amount = amountForThisMonth,
+                type = TransactionType.EXPENSE.name,
+                category = bill.category,
+                dateTimestamp = targetTimestamp,
+                paymentMethod = "Boleto / Pix",
+                accountName = BankAccountOption.CONTAS_FIXAS.label,
+                notes = "Conta fixa mensal vencimento dia ${bill.dueDay}",
+                createdByAi = false,
+                isRecurring = false,
+                installmentCount = 1,
+                installmentIndex = 1,
+                expenseNature = ExpenseNature.FIXED.name,
+                fixedBillId = bill.id,
+                authorName = currentAuthorName(),
+                authorUid = uid
+            )
+            batch.set(txDoc, tx.toFirestoreMap())
+        }
+        batch.commit().await()
+    }
+
+    /**
+     * Reverte o status da conta fixa no mês para Pendente (preservando o valor informado)
+     * e remove o lançamento de despesa criado automaticamente na baixa.
+     */
+    suspend fun unpayFixedBillForMonth(
+        bill: FixedBillTemplate,
+        monthKey: String,
+        sharedSpaceId: String = ""
+    ): Result<Unit> = runCatching {
+        val uid = auth.currentUser?.uid ?: error("Usuário não autenticado.")
+        val updatedPaid = bill.paidMonths.toMutableMap().apply {
+            put(monthKey, false)
+        }
+        val updatedBill = bill.copy(paidMonths = updatedPaid)
+        val root = rootDoc(uid, sharedSpaceId)
+        val billRef = root.collection("fixedBills").document(bill.id)
+
+        val batch = firestore.batch()
+        batch.set(billRef, updatedBill.toFirestoreMap())
+
+        val deterministicRef = root.collection("transactions").document(fixedBillTxId(bill.id, monthKey))
+        batch.delete(deterministicRef)
+
+        val legacyQuery = runCatching {
+            root.collection("transactions")
+                .whereEqualTo("fixedBillId", bill.id)
+                .get()
+                .await()
+        }.getOrNull()
+        legacyQuery?.documents
+            ?.filter { doc -> doc.id != deterministicRef.id && doc.getString("title").orEmpty().contains(monthKey) }
+            ?.forEach { doc -> batch.delete(doc.reference) }
+
         batch.commit().await()
     }
 

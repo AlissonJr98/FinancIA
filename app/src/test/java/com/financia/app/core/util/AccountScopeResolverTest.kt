@@ -141,4 +141,31 @@ class AccountScopeResolverTest {
             AccountScopeResolver.sanitizeAccountForMode("", isCoupleMode = true)
         )
     }
+
+    @Test
+    fun testFixedBillGroupsUnderContasFixasWithoutBank() {
+        val legacyFixedTx = com.financia.app.data.model.FinancialTransaction(
+            id = "tx1",
+            title = "Água (Conta Fixa 2026-12)",
+            amount = 95.0,
+            accountName = BankAccountOption.NUBANK.label,
+            fixedBillId = "bill_agua"
+        )
+        val newFixedTx = com.financia.app.data.model.FinancialTransaction(
+            id = "tx2",
+            title = "Luz (Conta Fixa 2026-12)",
+            amount = 180.0,
+            accountName = BankAccountOption.CONTAS_FIXAS.label,
+            fixedBillId = "bill_luz"
+        )
+
+        assertTrue(legacyFixedTx.isFixedBillEntry)
+        assertEquals(BankAccountOption.CONTAS_FIXAS.label, legacyFixedTx.displayAccountGroup)
+        assertTrue(newFixedTx.isFixedBillEntry)
+        assertEquals(BankAccountOption.CONTAS_FIXAS.label, newFixedTx.displayAccountGroup)
+
+        // Contas Fixas não deve poluir os bancos normais no seletor de conta bancária
+        assertFalse(AccountScopeResolver.defaultBankAccountOptions(false).contains(BankAccountOption.CONTAS_FIXAS.label))
+        assertFalse(AccountScopeResolver.defaultBankAccountOptions(true).contains(BankAccountOption.CONTAS_FIXAS.label))
+    }
 }

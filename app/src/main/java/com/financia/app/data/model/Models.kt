@@ -93,7 +93,8 @@ enum class BankAccountOption(val label: String, val colorHex: Long) {
     C6("C6 Bank", 0xFF334155),
     PICPAY("PicPay", 0xFF11C76F),
     MERCADO_PAGO("Mercado Pago", 0xFF009EE3),
-    CONTA_CASAL("Conta Conjunta Casal", 0xFFEC4899),
+    CONTA_CASAL("Conta Conjunta", 0xFFEC4899),
+    CONTAS_FIXAS("Contas Fixas", 0xFF8B5CF6),
     CARTEIRA("Carteira / Dinheiro", 0xFF10B981),
     OUTRA("Outra Conta", 0xFF64748B);
 
@@ -179,8 +180,20 @@ data class FinancialTransaction(
             category.contains("Empréstimo", ignoreCase = true) ||
             category.contains("Renegociação", ignoreCase = true)
 
+    val isFixedBillEntry: Boolean
+        get() = fixedBillId.isNotBlank() ||
+            accountName.equals(BankAccountOption.CONTAS_FIXAS.label, ignoreCase = true)
+
+    val displayAccountGroup: String
+        get() = if (isFixedBillEntry) {
+            BankAccountOption.CONTAS_FIXAS.label
+        } else {
+            accountName.ifBlank { BankAccountOption.NUBANK.label }
+        }
+
     val isFixedOrDebt: Boolean
         get() = isRecurring ||
+            isFixedBillEntry ||
             expenseNature == ExpenseNature.FIXED.name ||
             isDebtNature ||
             category.contains("Moradia", ignoreCase = true)

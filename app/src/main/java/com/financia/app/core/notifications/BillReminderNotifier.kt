@@ -109,7 +109,7 @@ object BillReminderNotifier {
 
         val summaryLine = dueAlerts.first()
         val bigText = dueAlerts.joinToString("\n")
-        val modeLabel = if (isCoupleMode) "Casal" else "Pessoal"
+        val modeLabel = if (isCoupleMode) "Conjunta" else "Pessoal"
         val notificationId = if (isCoupleMode) NOTIFICATION_ID_COUPLE else NOTIFICATION_ID_PERSONAL
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)

@@ -240,10 +240,10 @@ fun DashboardScreen(
     var selectedAccountFilter by remember { mutableStateOf("Todas as Contas") }
     var selectedSortOption by remember { mutableStateOf("Mais Recentes") }
 
-    // Resumo de saldo por Banco / Conta
+    // Resumo de saldo por Banco / Conta (Contas Fixas agrupadas em card próprio sem banco)
     val bankAccountsSummary = remember(transactions) {
         transactions
-            .groupBy { it.accountName.ifBlank { BankAccountOption.NUBANK.label } }
+            .groupBy { it.displayAccountGroup }
             .map { (accName, list) ->
                 val inc = list.filter { it.isIncome }.sumOf { it.amount }
                 val exp = list.filter { !it.isIncome }.sumOf { it.amount }
@@ -258,11 +258,11 @@ fun DashboardScreen(
         listOf("Todas as Categorias") + AccountScopeResolver.availableCategoriesForMode(customCategories)
     }
     val accountDropdownOptions = remember(isCoupleMode, creditCards, customAccounts) {
-        listOf("Todas as Contas") + AccountScopeResolver.availableAccountsForMode(
+        (listOf("Todas as Contas", BankAccountOption.CONTAS_FIXAS.label) + AccountScopeResolver.availableAccountsForMode(
             isCoupleMode = isCoupleMode,
             creditCards = creditCards,
             customAccounts = customAccounts
-        )
+        )).distinct()
     }
     val natureFilterOptions = remember {
         listOf(
@@ -362,7 +362,7 @@ fun DashboardScreen(
         val filtered = transactions.filter { tx ->
             val matchesCat = selectedCategory == null || tx.category.equals(selectedCategory, ignoreCase = true)
             val matchesAccount = selectedAccountFilter == "Todas as Contas" ||
-                tx.accountName.equals(selectedAccountFilter, ignoreCase = true)
+                tx.displayAccountGroup.equals(selectedAccountFilter, ignoreCase = true)
             val matchesNature = when (selectedNatureFilter) {
                 "Apenas Receitas (+)" -> tx.isIncome
                 "Apenas Despesas (-)" -> !tx.isIncome
@@ -373,7 +373,7 @@ fun DashboardScreen(
             val matchesQuery = searchQuery.isBlank() ||
                 tx.title.contains(searchQuery, ignoreCase = true) ||
                 tx.category.contains(searchQuery, ignoreCase = true) ||
-                tx.accountName.contains(searchQuery, ignoreCase = true) ||
+                tx.displayAccountGroup.contains(searchQuery, ignoreCase = true) ||
                 tx.notes.contains(searchQuery, ignoreCase = true)
             matchesCat && matchesAccount && matchesNature && matchesQuery
         }
@@ -1419,7 +1419,7 @@ fun DashboardScreen(
         var editAmount by remember(txToEdit) { mutableStateOf(txToEdit.amount.toString()) }
         var editCategory by remember(txToEdit) { mutableStateOf(txToEdit.category) }
         var editPayment by remember(txToEdit) { mutableStateOf(txToEdit.paymentMethod) }
-        var editAccount by remember(txToEdit) { mutableStateOf(txToEdit.accountName) }
+        var editAccount by remember(txToEdit) { mutableStateOf(txToEdit.displayAccountGroup) }
         var editDateTimestamp by remember(txToEdit) { mutableLongStateOf(txToEdit.dateTimestamp) }
         var editNotes by remember(txToEdit) { mutableStateOf(txToEdit.notes) }
 
@@ -1457,22 +1457,24 @@ fun DashboardScreen(
                         optionIconProvider = { CategoryIconMapper.getIcon(it) }
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val editAccountOptions = AccountScopeResolver.availableAccountsForMode(
-                            isCoupleMode = isCoupleMode,
-                            creditCards = creditCards,
-                            customAccounts = customAccounts
-                        )
-                        FinancIADropdownField(
-                            label = if (editPayment.equals("Cartão de Crédito", ignoreCase = true) && creditCards.isNotEmpty()) {
-                                "Cartão / Conta"
-                            } else {
-                                "Conta / Banco"
-                            },
-                            selectedValue = editAccount,
-                            options = editAccountOptions,
-                            onOptionSelected = { editAccount = it },
-                            modifier = Modifier.weight(1f)
-                        )
+                        if (!txToEdit.isFixedBillEntry) {
+                            val editAccountOptions = AccountScopeResolver.availableAccountsForMode(
+                                isCoupleMode = isCoupleMode,
+                                creditCards = creditCards,
+                                customAccounts = customAccounts
+                            )
+                            FinancIADropdownField(
+                                label = if (editPayment.equals("Cartão de Crédito", ignoreCase = true) && creditCards.isNotEmpty()) {
+                                    "Cartão / Conta"
+                                } else {
+                                    "Conta / Banco"
+                                },
+                                selectedValue = editAccount,
+                                options = editAccountOptions,
+                                onOptionSelected = { editAccount = it },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                         FinancIADropdownField(
                             label = "Pagamento",
                             selectedValue = editPayment,
@@ -1489,7 +1491,7 @@ fun DashboardScreen(
                         maxLines = 2
                     )
                     if (sharedSpaceId.isNotBlank()) {
-                        val targetLabel = if (isCoupleMode) "Conta Pessoal" else "Conta Casal"
+                        val targetLabel = if (isCoupleMode) "Conta Pessoal" else "Conta Conjunta"
                         OutlinedButton(
                             onClick = {
                                 onMoveTransactionToOtherSpace(txToEdit)
@@ -1620,8 +1622,8 @@ fun DashboardScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         val quickStatus = when {
-                            sharedSpaceId.isNotBlank() && isViewingSharedSpace -> "💑 Espaço do Casal • $sharedSpaceId"
-                            sharedSpaceId.isNotBlank() && !isViewingSharedSpace -> "👤 Carteira Individual"
+                            sharedSpaceId.isNotBlank() && isViewingSharedSpace -> "💑 Conta Conjunta • $sharedSpaceId"
+                            sharedSpaceId.isNotBlank() && !isViewingSharedSpace -> "👤 Conta Pessoal"
                             pendingFixedBillsCount > 0 -> "$pendingFixedBillsCount conta(s) fixa(s) no mês"
                             pendingLoansCount > 0 -> "$pendingLoansCount parcela(s) ativa(s) no mês"
                             else -> "Toque para abrir Perfil & Idioma"
@@ -2611,7 +2613,7 @@ fun DashboardScreen(
 
                     val alertText = buildString {
                         if (pendingFixedBillsCount > 0) {
-                            append("⏳ $pendingFixedBillsCount conta(s) fixa(s) aguardando valor do mês (Água/Luz...) ")
+                            append("⏳ $pendingFixedBillsCount conta(s) fixa(s) pendente(s) de pagamento ")
                         }
                         if (pendingLoansCount > 0) {
                             append("• $pendingLoansCount parcela(s) de empréstimo em aberto")
@@ -3413,8 +3415,9 @@ private fun TransactionRowCard(
                     }
                 }
                 val authorTag = if (transaction.authorName.isNotBlank()) " • ${transaction.authorName}" else ""
+                val accountTag = if (transaction.isFixedBillEntry) "Fixa" else transaction.accountName
                 Text(
-                    text = "${transaction.category} • ${transaction.accountName} • ${transaction.paymentMethod}$authorTag",
+                    text = "${transaction.category} • $accountTag • ${transaction.paymentMethod}$authorTag",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
