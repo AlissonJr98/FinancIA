@@ -80,6 +80,8 @@ import com.financia.app.core.util.BoletoBarcodeParser
 import com.financia.app.core.util.CreditCardInvoiceCalculator
 import com.financia.app.core.util.CurrencyInputFormatter
 import com.financia.app.core.util.FrequentExpenseTemplate
+import com.financia.app.core.util.InstallmentAmountMode
+import com.financia.app.core.util.InstallmentPlanCalculator
 import com.financia.app.core.util.SmartEntryParser
 import com.financia.app.data.model.AiExtractedTransaction
 import com.financia.app.data.model.BankAccountOption
@@ -92,8 +94,10 @@ import com.financia.app.ui.components.FinancIADatePickerField
 import com.financia.app.ui.components.FinancIADropdownField
 import com.financia.app.ui.components.FinancIAPrimaryButton
 import com.financia.app.ui.components.FinancIASecondaryButton
+import com.financia.app.ui.components.FinancIASegmentedFilter
 import com.financia.app.ui.components.FinancIATextField
 import com.financia.app.ui.theme.AiPurple
+import java.text.NumberFormat
 import java.util.Locale
 
 @Composable
@@ -122,6 +126,7 @@ fun SmartEntryScreen(
         createdByAi: Boolean,
         isRecurring: Boolean,
         installmentCount: Int,
+        installmentStartIndex: Int,
         expenseNature: String
     ) -> Unit,
     onTransactionSavedNavigateHome: () -> Unit
@@ -145,6 +150,9 @@ fun SmartEntryScreen(
     var installmentCount by remember { mutableIntStateOf(1) }
     var customInstallmentText by remember { mutableStateOf("1") }
     var isCustomInstallment by remember { mutableStateOf(false) }
+    var installmentAmountMode by remember { mutableStateOf(InstallmentAmountMode.TOTAL_AMOUNT) }
+    var startInstallmentText by remember { mutableStateOf("1") }
+    val brlFormatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
     var wasPopulatedByAi by remember { mutableStateOf(false) }
     var userManuallyPickedCategory by remember { mutableStateOf(false) }
     var isCategoryAutoDetected by remember { mutableStateOf(false) }
@@ -651,10 +659,12 @@ fun SmartEntryScreen(
                     FinancIACurrencyField(
                         valueDigits = amountDigits,
                         onValueDigitsChange = { amountDigits = it },
-                        label = if (!isIncome && installmentCount > 1) {
-                            "Valor Total (${installmentCount}x)"
-                        } else {
-                            "Valor"
+                        label = when {
+                            !isIncome && installmentCount > 1 && installmentAmountMode == InstallmentAmountMode.PER_INSTALLMENT ->
+                                "Valor da Parcela"
+                            !isIncome && installmentCount > 1 ->
+                                "Valor Total (${installmentCount}x)"
+                            else -> "Valor"
                         },
                         modifier = Modifier.weight(1.1f)
                     )
@@ -839,14 +849,90 @@ fun SmartEntryScreen(
                     FinancIATextField(
                         value = customInstallmentText,
                         onValueChange = {
-                            customInstallmentText = it
-                            val parsed = it.toIntOrNull()?.coerceIn(1, 360)
+                            customInstallmentText = it.filter { ch -> ch.isDigit() }.take(3)
+                            val parsed = customInstallmentText.toIntOrNull()?.coerceIn(1, 360)
                             if (parsed != null) installmentCount = parsed
                         },
                         label = "Digite o número exato de parcelas (1 a 360)",
                         leadingIcon = Icons.Default.CalendarViewMonth,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                     )
+                }
+
+                // Seletor de Modo de Valor para Parcelamentos (Valor Total vs. Valor da Parcela + Parcela Atual)
+                val parsedEnteredAmount = CurrencyInputFormatter.doubleFromDigits(amountDigits)
+                val parsedStartIndex = (startInstallmentText.toIntOrNull() ?: 1).coerceIn(1, installmentCount.coerceAtLeast(1))
+                val installmentPlan = remember(parsedEnteredAmount, installmentCount, installmentAmountMode, parsedStartIndex) {
+                    InstallmentPlanCalculator.calculate(
+                        enteredAmount = parsedEnteredAmount,
+                        totalInstallments = installmentCount,
+                        mode = installmentAmountMode,
+                        startInstallmentIndex = parsedStartIndex
+                    )
+                }
+
+                if (!isIncome && installmentCount > 1) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "O valor digitado acima corresponde ao:",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FinancIASegmentedFilter(
+                            options = InstallmentAmountMode.entries.map { it.label },
+                            selectedOption = installmentAmountMode.label,
+                            onOptionSelected = { chosenLabel ->
+                                installmentAmountMode = InstallmentAmountMode.entries.firstOrNull {
+                                    it.label == chosenLabel
+                                } ?: InstallmentAmountMode.TOTAL_AMOUNT
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        FinancIATextField(
+                            value = startInstallmentText,
+                            onValueChange = { startInstallmentText = it.filter { ch -> ch.isDigit() }.take(3) },
+                            label = "Começar da parcela nº (1 a $installmentCount — ex: já paga 1 a 3, digite 4)",
+                            leadingIcon = Icons.Default.CalendarViewMonth,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                        )
+
+                        if (parsedEnteredAmount > 0.0) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    val rangeLabel = if (installmentPlan.startInstallmentIndex > 1) {
+                                        "${installmentPlan.startInstallmentIndex}/${installmentPlan.totalInstallments} até ${installmentPlan.totalInstallments}/${installmentPlan.totalInstallments}"
+                                    } else {
+                                        "1/${installmentPlan.totalInstallments} até ${installmentPlan.totalInstallments}/${installmentPlan.totalInstallments}"
+                                    }
+                                    Text(
+                                        text = "📅 Serão lançadas ${installmentPlan.installmentsToCreate}x de ${brlFormatter.format(installmentPlan.perInstallmentAmount)} ($rangeLabel)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = if (installmentPlan.startInstallmentIndex > 1) {
+                                            "Restante a lançar: ${brlFormatter.format(installmentPlan.totalRemainingToCreate)} • Total ${installmentPlan.totalInstallments}x: ${brlFormatter.format(installmentPlan.totalContractAmount)}"
+                                        } else {
+                                            "Valor total da compra (${installmentPlan.totalInstallments}x): ${brlFormatter.format(installmentPlan.totalContractAmount)}"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 FinancIATextField(
@@ -860,19 +946,23 @@ fun SmartEntryScreen(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                val parsedAmount = CurrencyInputFormatter.doubleFromDigits(amountDigits)
+                val amountToSubmit = if (!isIncome && installmentCount > 1) {
+                    installmentPlan.totalContractAmount
+                } else {
+                    parsedEnteredAmount
+                }
                 FinancIAPrimaryButton(
                     text = if (!isIncome && installmentCount > 1) {
-                        "Salvar ${installmentCount} Parcelas no Firestore"
+                        "Salvar ${installmentPlan.installmentsToCreate} Parcela(s) (${brlFormatter.format(installmentPlan.perInstallmentAmount)}/mês)"
                     } else {
                         "Confirmar e Salvar Lançamento"
                     },
                     icon = Icons.Default.Check,
-                    enabled = title.isNotBlank() && parsedAmount > 0.0,
+                    enabled = title.isNotBlank() && parsedEnteredAmount > 0.0,
                     onClick = {
                         onSaveTransaction(
                             title,
-                            parsedAmount,
+                            amountToSubmit,
                             isIncome,
                             selectedCategory,
                             selectedPayment,
@@ -882,6 +972,7 @@ fun SmartEntryScreen(
                             wasPopulatedByAi,
                             selectedNature == ExpenseNature.FIXED && installmentCount == 1,
                             if (isIncome) 1 else installmentCount,
+                            if (isIncome || installmentCount <= 1) 1 else installmentPlan.startInstallmentIndex,
                             selectedNature.name
                         )
                         onTransactionSavedNavigateHome()

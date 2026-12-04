@@ -1427,7 +1427,10 @@ fun DashboardScreen(
             onDismissRequest = { editingTransaction = null },
             title = { Text("Editar Lançamento") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     FinancIATextField(
                         value = editTitle,
                         onValueChange = { editTitle = it },
@@ -1488,6 +1491,27 @@ fun DashboardScreen(
                         singleLine = false,
                         maxLines = 2
                     )
+                    OutlinedButton(
+                        onClick = {
+                            onDuplicateTransaction(txToEdit)
+                            editingTransaction = null
+                            Toast.makeText(
+                                context,
+                                "Cópia de '${txToEdit.title}' criada para hoje!",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Duplicar para Hoje (criar cópia)", maxLines = 1)
+                    }
                     if (sharedSpaceId.isNotBlank()) {
                         val targetLabel = if (isCoupleMode) "Conta Pessoal" else "Conta Conjunta"
                         OutlinedButton(
@@ -3285,10 +3309,6 @@ fun DashboardScreen(
                         formattedAmount = formatMoney(tx.amount),
                         formattedDate = dateFormatter.format(Date(tx.dateTimestamp)),
                         onEdit = { editingTransaction = tx },
-                        onDuplicate = {
-                            onDuplicateTransaction(tx)
-                            Toast.makeText(context, "Lançamento '${tx.title}' duplicado para hoje!", Toast.LENGTH_SHORT).show()
-                        },
                         onDelete = { onDeleteTransaction(tx.id) }
                     )
                 }
@@ -3344,7 +3364,6 @@ private fun TransactionRowCard(
     formattedAmount: String,
     formattedDate: String,
     onEdit: () -> Unit,
-    onDuplicate: () -> Unit,
     onDelete: () -> Unit
 ) {
     val categoryEnum = TransactionCategory.fromLabelOrName(transaction.category)
@@ -3441,38 +3460,27 @@ private fun TransactionRowCard(
                     maxLines = 1,
                     softWrap = false
                 )
-                Row {
-                    IconButton(
-                        onClick = onDuplicate,
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ContentCopy,
-                            contentDescription = "Duplicar para Hoje",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     IconButton(
                         onClick = onEdit,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(34.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Edit,
                             contentDescription = "Editar",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                     IconButton(
                         onClick = onDelete,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(34.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.DeleteOutline,
                             contentDescription = "Excluir",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(17.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }

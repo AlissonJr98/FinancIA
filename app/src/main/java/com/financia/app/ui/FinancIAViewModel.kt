@@ -962,6 +962,7 @@ class FinancIAViewModel @Inject constructor(
         createdByAi: Boolean = false,
         isRecurring: Boolean = false,
         installmentCount: Int = 1,
+        installmentStartIndex: Int = 1,
         expenseNature: String = ExpenseNature.VARIABLE.name
     ) {
         if (title.isBlank() || amount <= 0.0) return
@@ -969,6 +970,8 @@ class FinancIAViewModel @Inject constructor(
             val spaceId = currentActiveSpaceId()
             val isCoupleMode = spaceId.isNotBlank()
             val safeAccount = AccountScopeResolver.sanitizeAccountForMode(accountName, isCoupleMode)
+            val safeCount = installmentCount.coerceIn(1, 360)
+            val safeStartIndex = installmentStartIndex.coerceIn(1, safeCount)
             val tx = FinancialTransaction(
                 title = title.trim(),
                 amount = amount,
@@ -980,7 +983,8 @@ class FinancIAViewModel @Inject constructor(
                 notes = notes.trim(),
                 createdByAi = createdByAi,
                 isRecurring = isRecurring,
-                installmentCount = installmentCount.coerceIn(1, 360),
+                installmentCount = safeCount,
+                installmentIndex = safeStartIndex,
                 expenseNature = expenseNature,
                 authorName = userProfileConfig.value.displayName
             )
@@ -1020,13 +1024,17 @@ class FinancIAViewModel @Inject constructor(
         }
     }
 
-    fun updateExistingTransaction(transaction: FinancialTransaction) {
+    fun updateExistingTransaction(
+        transaction: FinancialTransaction,
+        onResult: (Result<Unit>) -> Unit = {}
+    ) {
         viewModelScope.launch {
             val spaceId = currentActiveSpaceId()
             val sanitized = transaction.copy(
                 accountName = AccountScopeResolver.sanitizeAccountForMode(transaction.accountName, spaceId.isNotBlank())
             )
-            transactionRepository.updateTransaction(sanitized, spaceId)
+            val result = transactionRepository.updateTransaction(sanitized, spaceId)
+            onResult(result)
         }
     }
 

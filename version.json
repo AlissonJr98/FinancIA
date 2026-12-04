@@ -1,7 +1,7 @@
 {
-  "versionCode": 20,
-  "versionName": "2.0.4",
-  "title": "FinancIA v2.0.4 — Digitação Monetária Automática, Água/Luz Zerando no Mês Seguinte & Soma Total de Empréstimos",
-  "notes": "• Valores sem vírgula ou ponto em todo o app: todos os 20 campos de valor agora formatam automaticamente centavos e milhares enquanto você digita apenas números (estilo app de banco, com suporte a colagem)\n• Contas Fixas de Água e Luz zerando no próximo mês: faturas variáveis (Água, Luz/Energia ou marcadas como variáveis) iniciam zeradas a cada novo mês mantendo a média anterior como referência, enquanto contas fixas (Aluguel, Internet) repetem o valor normalmente\n• Empréstimos e Renegociações com soma total ao vivo e edição: ao configurar parcelas (ou informar o valor total), o app calcula na hora o Valor Total do Contrato, Total Já Pago e Quanto Falta Pagar, além de permitir editar contratos já cadastrados",
-  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.4/FinancIA.apk"
+  "versionCode": 21,
+  "versionName": "2.0.5",
+  "title": "FinancIA v2.0.5 — Edição Corrigida & Seletor Valor Total / Valor da Parcela",
+  "notes": "• Edição de lançamentos corrigida: alterações agora atualizam diretamente o registro existente no Firestore sem risco de duplicar; botão de duplicar movido para dentro do modal de edição com confirmação explícita\n• Seletor Valor Total vs. Valor da Parcela em Lançar IA: para compras parceladas (>1x), escolha informar o valor cheio da compra ou apenas o valor da parcela mensal, com resumo calculado ao vivo e arredondamento exato de centavos\n• Compras já em andamento: opção \"Começar da parcela nº\" permite lançar somente as parcelas restantes (ex.: 4/10 até 10/10) sem criar parcelas passadas",
+  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.5/FinancIA.apk"
 }

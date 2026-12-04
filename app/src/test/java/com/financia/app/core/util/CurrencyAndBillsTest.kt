@@ -111,4 +111,31 @@ class CurrencyAndBillsTest {
         assertEquals(8, loan.remainingInstallments)
         assertEquals(2800.0, loan.remainingBalance, 0.001)
     }
+
+    @Test
+    fun testInstallmentPlanCalculatorTotalAndPerInstallmentModes() {
+        // Modo Valor Total: R$ 1.200 em 12x -> R$ 100/mês
+        val totalMode = InstallmentPlanCalculator.calculate(
+            enteredAmount = 1200.0,
+            totalInstallments = 12,
+            mode = InstallmentAmountMode.TOTAL_AMOUNT,
+            startInstallmentIndex = 1
+        )
+        assertEquals(100.0, totalMode.perInstallmentAmount, 0.001)
+        assertEquals(12, totalMode.installmentsToCreate)
+        assertEquals(1200.0, totalMode.totalContractAmount, 0.001)
+        assertEquals(1200.0, totalMode.totalRemainingToCreate, 0.001)
+
+        // Modo Valor da Parcela já em andamento: R$ 89,90 em 10x começando da parcela 4 -> lança 7x (4/10 até 10/10)
+        val perInstMode = InstallmentPlanCalculator.calculate(
+            enteredAmount = 89.90,
+            totalInstallments = 10,
+            mode = InstallmentAmountMode.PER_INSTALLMENT,
+            startInstallmentIndex = 4
+        )
+        assertEquals(89.90, perInstMode.perInstallmentAmount, 0.001)
+        assertEquals(7, perInstMode.installmentsToCreate)
+        assertEquals(899.0, perInstMode.totalContractAmount, 0.001)
+        assertEquals(629.30, perInstMode.totalRemainingToCreate, 0.001)
+    }
 }

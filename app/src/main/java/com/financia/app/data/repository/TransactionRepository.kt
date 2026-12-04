@@ -203,13 +203,14 @@ class TransactionRepository @Inject constructor(
             docRef.id
         } else {
             val batch = firestore.batch()
-            val perInstallmentAmount = (transaction.amount / totalInstallments * 100.0).toInt() / 100.0
+            val perInstallmentAmount = kotlin.math.round((transaction.amount / totalInstallments) * 100.0) / 100.0
+            val startIdx = transaction.installmentIndex.coerceIn(1, totalInstallments)
             var firstId = ""
             val cal = Calendar.getInstance().apply { timeInMillis = transaction.dateTimestamp }
 
-            for (idx in 1..totalInstallments) {
+            for (idx in startIdx..totalInstallments) {
                 val docRef = colRef.document()
-                if (idx == 1) firstId = docRef.id
+                if (firstId.isBlank()) firstId = docRef.id
                 val txDate = cal.timeInMillis
                 val instTitle = "${transaction.title} ($idx/$totalInstallments)"
                 val instTx = transaction.copy(
@@ -234,10 +235,21 @@ class TransactionRepository @Inject constructor(
     suspend fun updateTransaction(transaction: FinancialTransaction, sharedSpaceId: String = ""): Result<Unit> = runCatching {
         val uid = auth.currentUser?.uid ?: error("Usuário não autenticado.")
         require(transaction.id.isNotBlank()) { "ID da transação inválido." }
+        val updates = mapOf<String, Any>(
+            "title" to transaction.title.take(200),
+            "amount" to transaction.amount,
+            "type" to if (transaction.isIncome) "INCOME" else "EXPENSE",
+            "category" to transaction.category.take(80),
+            "dateTimestamp" to transaction.dateTimestamp,
+            "paymentMethod" to transaction.paymentMethod.take(60),
+            "accountName" to transaction.accountName.ifBlank { BankAccountOption.NUBANK.label }.take(80),
+            "notes" to transaction.notes.take(500),
+            "expenseNature" to transaction.expenseNature
+        )
         rootDoc(uid, sharedSpaceId)
             .collection("transactions")
             .document(transaction.id)
-            .set(transaction.toFirestoreMap())
+            .update(updates)
             .await()
     }
 
@@ -432,12 +444,34 @@ class TransactionRepository @Inject constructor(
         val txDoc = root.collection("transactions").document(txId)
         val existingTx = runCatching { txDoc.get().await() }.getOrNull()
 
+        // Também verifica se já existe algum lançamento legado (ID aleatório) dessa conta fixa no mês
+        val legacyTxDoc = if (existingTx == null || !existingTx.exists()) {
+            runCatching {
+                root.collection("transactions")
+                    .whereEqualTo("fixedBillId", bill.id)
+                    .get()
+                    .await()
+            }.getOrNull()?.documents?.firstOrNull { doc ->
+                doc.getString("title").orEmpty().contains(monthKey)
+            }
+        } else null
+
         val batch = firestore.batch()
         batch.set(billRef, updatedBill.toFirestoreMap())
 
         if (existingTx != null && existingTx.exists()) {
             batch.update(
                 txDoc,
+                mapOf(
+                    "amount" to amountForThisMonth,
+                    "accountName" to BankAccountOption.CONTAS_FIXAS.label,
+                    "expenseNature" to ExpenseNature.FIXED.name,
+                    "dateTimestamp" to targetTimestamp
+                )
+            )
+        } else if (legacyTxDoc != null) {
+            batch.update(
+                legacyTxDoc.reference,
                 mapOf(
                     "amount" to amountForThisMonth,
                     "accountName" to BankAccountOption.CONTAS_FIXAS.label,
@@ -561,9 +595,24 @@ class TransactionRepository @Inject constructor(
     suspend fun saveLoanContract(loan: LoanContract, sharedSpaceId: String = ""): Result<Unit> = runCatching {
         val uid = auth.currentUser?.uid ?: error("Usuário não autenticado.")
         val col = rootDoc(uid, sharedSpaceId).collection("loans")
-        val docRef = if (loan.id.isBlank()) col.document() else col.document(loan.id)
-        val withId = loan.copy(id = docRef.id, authorName = loan.authorName.ifBlank { currentAuthorName() })
-        docRef.set(withId.toFirestoreMap()).await()
+        if (loan.id.isNotBlank()) {
+            val updates = mapOf<String, Any>(
+                "title" to loan.title.take(150),
+                "loanType" to loan.loanType.take(80),
+                "installmentAmount" to loan.installmentAmount,
+                "totalInstallments" to loan.totalInstallments.coerceIn(1, 480),
+                "paidInstallments" to loan.paidInstallments.coerceIn(0, 480),
+                "dueDay" to loan.dueDay.coerceIn(1, 31),
+                "interestRateMonthly" to loan.interestRateMonthly.coerceAtLeast(0.0),
+                "notes" to loan.notes.take(500),
+                "lastPaidMonthKey" to loan.lastPaidMonthKey.take(20)
+            )
+            col.document(loan.id).update(updates).await()
+        } else {
+            val docRef = col.document()
+            val withId = loan.copy(id = docRef.id, authorName = loan.authorName.ifBlank { currentAuthorName() })
+            docRef.set(withId.toFirestoreMap()).await()
+        }
     }
 
     suspend fun payOrAmortizeLoanInstallment(
@@ -723,9 +772,22 @@ class TransactionRepository @Inject constructor(
     suspend fun saveCreditCard(card: CreditCardItem, sharedSpaceId: String = ""): Result<Unit> = runCatching {
         val uid = auth.currentUser?.uid ?: error("Usuário não autenticado.")
         val col = rootDoc(uid, sharedSpaceId).collection("creditCards")
-        val docRef = if (card.id.isBlank()) col.document() else col.document(card.id)
-        val withId = card.copy(id = docRef.id, authorName = card.authorName.ifBlank { currentAuthorName() })
-        docRef.set(withId.toFirestoreMap()).await()
+        if (card.id.isNotBlank()) {
+            val updates = mapOf<String, Any>(
+                "name" to card.name.take(100),
+                "lastDigits" to card.lastDigits.take(10),
+                "limitTotal" to card.limitTotal.coerceAtLeast(0.0),
+                "closingDay" to card.closingDay.coerceIn(1, 31),
+                "dueDay" to card.dueDay.coerceIn(1, 31),
+                "currentInvoice" to card.currentInvoice.coerceAtLeast(0.0),
+                "colorHex" to card.colorHex
+            )
+            col.document(card.id).update(updates).await()
+        } else {
+            val docRef = col.document()
+            val withId = card.copy(id = docRef.id, authorName = card.authorName.ifBlank { currentAuthorName() })
+            docRef.set(withId.toFirestoreMap()).await()
+        }
     }
 
     suspend fun deleteCreditCard(cardId: String, sharedSpaceId: String = ""): Result<Unit> = runCatching {

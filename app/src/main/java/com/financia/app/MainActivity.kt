@@ -626,7 +626,19 @@ fun FinancIAAppRoot(
                             onDepositSavingsGoal = { goal, amt ->
                                 viewModel.saveSavingsGoal(goal.copy(currentAmount = goal.currentAmount + amt))
                             },
-                            onEditTransaction = viewModel::updateExistingTransaction,
+                            onEditTransaction = { tx ->
+                                viewModel.updateExistingTransaction(tx) { result ->
+                                    if (result.isSuccess) {
+                                        Toast.makeText(context, "Lançamento atualizado!", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            "Erro ao atualizar: ${result.exceptionOrNull()?.localizedMessage ?: "tente novamente"}",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                            },
                             onDuplicateTransaction = viewModel::duplicateTransaction,
                             onDeleteTransaction = viewModel::deleteTransaction,
                             onMoveTransactionToOtherSpace = viewModel::moveTransactionToOtherSpace,
