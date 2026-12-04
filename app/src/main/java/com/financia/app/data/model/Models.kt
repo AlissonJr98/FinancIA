@@ -237,8 +237,19 @@ data class FixedBillTemplate(
     val authorName: String = "",
     val createdAt: Long = System.currentTimeMillis()
 ) {
+    /**
+     * Contas variáveis (Água, Luz/Energia ou criadas com valor variável mensal)
+     * nascem zeradas (0.0) em cada novo mês até que o valor real da fatura seja informado.
+     */
+    val resetsEachMonth: Boolean
+        get() = !isFixedValue && (isVariableUtilityName(name) || defaultAmount <= 0.0)
+
     fun amountForMonth(monthKey: String): Double {
-        return monthlyValues[monthKey] ?: defaultAmount
+        return if (resetsEachMonth) {
+            monthlyValues[monthKey] ?: 0.0
+        } else {
+            monthlyValues[monthKey] ?: defaultAmount
+        }
     }
 
     fun isPaidInMonth(monthKey: String): Boolean {
@@ -248,6 +259,41 @@ data class FixedBillTemplate(
     fun averagePreviousAmount(excludeMonthKey: String): Double {
         val otherValues = monthlyValues.filterKeys { it != excludeMonthKey }.values.filter { it > 0.0 }
         return if (otherValues.isNotEmpty()) otherValues.average() else defaultAmount
+    }
+
+    companion object {
+        private val diacriticsRegex = Regex("\\p{InCombiningDiacriticalMarks}+")
+        private val variableUtilityKeywords = listOf(
+            "agua",
+            "luz",
+            "energia",
+            "eletric",
+            "sabesp",
+            "copasa",
+            "sanepar",
+            "cedae",
+            "cagece",
+            "compesa",
+            "embasa",
+            "enel",
+            "cemig",
+            "cpfl",
+            "celesc",
+            "coelba",
+            "neoenergia",
+            "equatorial",
+            "energisa",
+            "eletropaulo"
+        )
+
+        fun isVariableUtilityName(billName: String): Boolean {
+            if (billName.isBlank()) return false
+            val decomposed = java.text.Normalizer.normalize(billName.trim().lowercase(), java.text.Normalizer.Form.NFD)
+            val normalized = diacriticsRegex.replace(decomposed, "")
+            return variableUtilityKeywords.any { kw ->
+                Regex("""\b$kw""").containsMatchIn(normalized)
+            }
+        }
     }
 
     fun toFirestoreMap(): Map<String, Any> {
@@ -283,6 +329,12 @@ data class LoanContract(
 ) {
     val remainingInstallments: Int
         get() = (totalInstallments - paidInstallments).coerceAtLeast(0)
+
+    val totalContractAmount: Double
+        get() = totalInstallments.coerceAtLeast(0) * installmentAmount
+
+    val paidAmount: Double
+        get() = paidInstallments.coerceIn(0, totalInstallments.coerceAtLeast(0)) * installmentAmount
 
     val remainingBalance: Double
         get() = remainingInstallments * installmentAmount

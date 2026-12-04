@@ -57,10 +57,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.financia.app.core.util.CurrencyInputFormatter
 import com.financia.app.ui.theme.AiPurple
 import com.financia.app.ui.theme.EmeraldDark
 import com.financia.app.ui.theme.EmeraldPrimary
@@ -321,6 +325,83 @@ fun FinancIATextField(
         maxLines = maxLines,
         keyboardOptions = keyboardOptions,
         visualTransformation = visualTransformation,
+        shape = RoundedCornerShape(16.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f),
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+        ),
+        modifier = modifier.fillMaxWidth()
+    )
+}
+
+/**
+ * Campo monetário inteligente (estilo app bancário):
+ * O usuário digita apenas números (sem vírgula nem ponto) e o valor é formatado automaticamente
+ * com centavos e separador de milhar (ex.: 15000 -> 150,00 | 125000 -> 1.250,00).
+ */
+@Composable
+fun FinancIACurrencyField(
+    valueDigits: String,
+    onValueDigitsChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    prefixText: String = "R$ ",
+    placeholder: String = "0,00",
+    leadingIcon: ImageVector? = null,
+    showClearButton: Boolean = true
+) {
+    val formatted = remember(valueDigits) {
+        CurrencyInputFormatter.formatDigits(valueDigits)
+    }
+    val textFieldValue = TextFieldValue(
+        text = formatted,
+        selection = TextRange(formatted.length)
+    )
+
+    OutlinedTextField(
+        value = textFieldValue,
+        onValueChange = { incoming ->
+            val nextDigits = CurrencyInputFormatter.extractDigitsFromInput(
+                rawInput = incoming.text,
+                previousDigits = valueDigits
+            )
+            onValueDigitsChange(nextDigits)
+        },
+        label = { Text(label) },
+        placeholder = { Text(placeholder) },
+        leadingIcon = if (leadingIcon != null) {
+            {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+        } else null,
+        prefix = if (prefixText.isNotBlank()) {
+            {
+                Text(
+                    text = prefixText,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        } else null,
+        trailingIcon = if (showClearButton && valueDigits.isNotEmpty()) {
+            {
+                IconButton(onClick = { onValueDigitsChange("") }) {
+                    Icon(
+                        imageVector = Icons.Default.Clear,
+                        contentDescription = "Limpar valor",
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        } else null,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         shape = RoundedCornerShape(16.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),

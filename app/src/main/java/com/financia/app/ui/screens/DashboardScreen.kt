@@ -111,6 +111,7 @@ import com.financia.app.core.util.AccountScopeResolver
 import com.financia.app.core.util.AnnualSummary
 import com.financia.app.core.util.AnnualSummaryCalculator
 import com.financia.app.core.util.CreditCardMonthlySummary
+import com.financia.app.core.util.CurrencyInputFormatter
 import com.financia.app.core.util.DashboardVisibilityConfig
 import com.financia.app.core.util.SpendingAlert
 import com.financia.app.core.util.SpendingAlertSeverity
@@ -127,6 +128,7 @@ import com.financia.app.data.model.SavingsGoal
 import com.financia.app.data.model.TransactionCategory
 import com.financia.app.data.model.WishlistItem
 import com.financia.app.ui.components.CategoryIconMapper
+import com.financia.app.ui.components.FinancIACurrencyField
 import com.financia.app.ui.components.FinancIADatePickerField
 import com.financia.app.ui.components.FinancIADropdownField
 import com.financia.app.ui.components.FinancIAPeriodSplitSelector
@@ -390,10 +392,12 @@ fun DashboardScreen(
         val editing = editingCardDialog
         var cardName by remember(editing) { mutableStateOf(editing?.name ?: "Nubank Roxo") }
         var lastDigits by remember(editing) { mutableStateOf(editing?.lastDigits ?: "") }
-        var limitTotalText by remember(editing) { mutableStateOf(editing?.limitTotal?.toString() ?: "3000") }
+        var limitTotalDigits by remember(editing) {
+            mutableStateOf(CurrencyInputFormatter.digitsFromDouble(editing?.limitTotal ?: 3000.0))
+        }
         var closingDayText by remember(editing) { mutableStateOf(editing?.closingDay?.toString() ?: "25") }
         var dueDayText by remember(editing) { mutableStateOf(editing?.dueDay?.toString() ?: "5") }
-        var initialInvoiceText by remember(editing) { mutableStateOf(if (editing != null) "0" else "0") }
+        var initialInvoiceDigits by remember(editing) { mutableStateOf("") }
         var selectedColorHex by remember(editing) { mutableLongStateOf(editing?.colorHex ?: 0xFF8A05BEL) }
 
         val bankColorPresets = remember {
@@ -441,19 +445,17 @@ fun DashboardScreen(
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
-                        OutlinedTextField(
-                            value = limitTotalText,
-                            onValueChange = { limitTotalText = it },
-                            label = { Text("Limite Total (R$)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
+                        FinancIACurrencyField(
+                            valueDigits = limitTotalDigits,
+                            onValueDigitsChange = { limitTotalDigits = it },
+                            label = "Limite Total",
                             modifier = Modifier.weight(1.2f)
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = closingDayText,
-                            onValueChange = { closingDayText = it },
+                            onValueChange = { closingDayText = it.filter { ch -> ch.isDigit() }.take(2) },
                             label = { Text("Dia Fecha") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
@@ -461,23 +463,19 @@ fun DashboardScreen(
                         )
                         OutlinedTextField(
                             value = dueDayText,
-                            onValueChange = { dueDayText = it },
+                            onValueChange = { dueDayText = it.filter { ch -> ch.isDigit() }.take(2) },
                             label = { Text("Dia Vence") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
-                        if (editing == null) {
-                            OutlinedTextField(
-                                value = initialInvoiceText,
-                                onValueChange = { initialInvoiceText = it },
-                                label = { Text("Fatura Inicial") },
-                                placeholder = { Text("0") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                modifier = Modifier.weight(1.3f)
-                            )
-                        }
+                    }
+                    if (editing == null) {
+                        FinancIACurrencyField(
+                            valueDigits = initialInvoiceDigits,
+                            onValueDigitsChange = { initialInvoiceDigits = it },
+                            label = "Fatura Inicial (opcional)"
+                        )
                     }
                     Text(text = "Cor / Estilo do Cartão:", style = MaterialTheme.typography.labelSmall)
                     Row(
@@ -505,13 +503,14 @@ fun DashboardScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val limit = limitTotalText.replace(",", ".").toDoubleOrNull() ?: 1000.0
+                        val parsedLimit = CurrencyInputFormatter.doubleFromDigits(limitTotalDigits)
+                        val limit = if (parsedLimit > 0.0) parsedLimit else 1000.0
                         val closing = closingDayText.toIntOrNull()?.coerceIn(1, 31) ?: 25
                         val due = dueDayText.toIntOrNull()?.coerceIn(1, 31) ?: 5
                         val invoice = if (editing != null) {
                             0.0
                         } else {
-                            initialInvoiceText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                            CurrencyInputFormatter.doubleFromDigits(initialInvoiceDigits)
                         }
                         if (cardName.isNotBlank()) {
                             onSaveCreditCard(
@@ -888,8 +887,8 @@ fun DashboardScreen(
     // Modal: Pagar Fatura do Cartão
     if (cardToPayDialog != null) {
         val card = cardToPayDialog!!
-        var payAmountText by remember(card) {
-            mutableStateOf(if (card.currentInvoice > 0) card.currentInvoice.toString() else "")
+        var payAmountDigits by remember(card) {
+            mutableStateOf(CurrencyInputFormatter.digitsFromDouble(card.currentInvoice))
         }
 
         AlertDialog(
@@ -901,20 +900,17 @@ fun DashboardScreen(
                         text = "Fatura atual em aberto: ${formatMoney(card.currentInvoice)}\nLimite total: ${formatMoney(card.limitTotal)}",
                         style = MaterialTheme.typography.bodySmall
                     )
-                    OutlinedTextField(
-                        value = payAmountText,
-                        onValueChange = { payAmountText = it },
-                        label = { Text("Valor do Pagamento (R$)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                    FinancIACurrencyField(
+                        valueDigits = payAmountDigits,
+                        onValueDigitsChange = { payAmountDigits = it },
+                        label = "Valor do Pagamento"
                     )
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        val amt = payAmountText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                        val amt = CurrencyInputFormatter.doubleFromDigits(payAmountDigits)
                         if (amt > 0.0) {
                             onPayCreditCardInvoice(card, amt)
                             cardToPayDialog = null
@@ -936,7 +932,7 @@ fun DashboardScreen(
     // Modal: Guardar Dinheiro na Caixinha direto pelo Dashboard
     if (goalToDepositDialog != null) {
         val goal = goalToDepositDialog!!
-        var depositAmountText by remember(goal) { mutableStateOf("") }
+        var depositAmountDigits by remember(goal) { mutableStateOf("") }
 
         AlertDialog(
             onDismissRequest = { goalToDepositDialog = null },
@@ -947,20 +943,17 @@ fun DashboardScreen(
                         text = "Saldo atual: ${currencyFormatter.format(goal.currentAmount)} / Meta: ${currencyFormatter.format(goal.targetAmount)}",
                         style = MaterialTheme.typography.bodySmall
                     )
-                    OutlinedTextField(
-                        value = depositAmountText,
-                        onValueChange = { depositAmountText = it },
-                        label = { Text("Quanto quer guardar agora? (R$)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                    FinancIACurrencyField(
+                        valueDigits = depositAmountDigits,
+                        onValueDigitsChange = { depositAmountDigits = it },
+                        label = "Quanto quer guardar agora?"
                     )
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        val amt = depositAmountText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                        val amt = CurrencyInputFormatter.doubleFromDigits(depositAmountDigits)
                         if (amt > 0.0) {
                             onDepositSavingsGoal(goal, amt)
                             goalToDepositDialog = null
@@ -1111,10 +1104,10 @@ fun DashboardScreen(
     // --- Modal: Calculadora Inteligente "Posso Comprar?" ---
     if (showCanIBuyDialog) {
         var itemName by remember { mutableStateOf("") }
-        var itemTotalPriceText by remember { mutableStateOf("") }
+        var itemTotalPriceDigits by remember { mutableStateOf("") }
         var itemInstallmentsText by remember { mutableStateOf("10") }
 
-        val price = itemTotalPriceText.replace(",", ".").toDoubleOrNull() ?: 0.0
+        val price = CurrencyInputFormatter.doubleFromDigits(itemTotalPriceDigits)
         val count = itemInstallmentsText.toIntOrNull()?.coerceIn(1, 120) ?: 1
         val monthlyInstallment = if (count > 0) price / count else price
         val projectedBalanceAfter = balance - monthlyInstallment
@@ -1137,17 +1130,15 @@ fun DashboardScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = itemTotalPriceText,
-                            onValueChange = { itemTotalPriceText = it },
-                            label = { Text("Valor Total (R$)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
+                        FinancIACurrencyField(
+                            valueDigits = itemTotalPriceDigits,
+                            onValueDigitsChange = { itemTotalPriceDigits = it },
+                            label = "Valor Total",
                             modifier = Modifier.weight(1.3f)
                         )
                         OutlinedTextField(
                             value = itemInstallmentsText,
-                            onValueChange = { itemInstallmentsText = it },
+                            onValueChange = { itemInstallmentsText = it.filter { ch -> ch.isDigit() }.take(3) },
                             label = { Text("Parcelas") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
@@ -1237,9 +1228,14 @@ fun DashboardScreen(
     // Modal de Renegociação da Fatura do Cartão
     if (showRenegotiateCardDialog) {
         var cardName by remember { mutableStateOf("Renegociação Fatura Cartão ($currentMonthLabel)") }
-        var instValueText by remember { mutableStateOf(((creditCardTotal / 12.0).toInt()).toString()) }
+        var instValueDigits by remember {
+            mutableStateOf(CurrencyInputFormatter.digitsFromDouble(creditCardTotal / 12.0))
+        }
         var countText by remember { mutableStateOf("12") }
         var dueDayText by remember { mutableStateOf("10") }
+        val renegotiateCount = countText.toIntOrNull()?.coerceIn(1, 360) ?: 12
+        val renegotiateInst = CurrencyInputFormatter.doubleFromDigits(instValueDigits)
+        val renegotiateTotal = renegotiateInst * renegotiateCount
 
         AlertDialog(
             onDismissRequest = { showRenegotiateCardDialog = false },
@@ -1259,23 +1255,28 @@ fun DashboardScreen(
                     )
                     OutlinedTextField(
                         value = countText,
-                        onValueChange = { countText = it },
+                        onValueChange = { countText = it.filter { ch -> ch.isDigit() }.take(3) },
                         label = { Text("Número de Parcelas (ex: 12, 24, 36)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
-                        value = instValueText,
-                        onValueChange = { instValueText = it },
-                        label = { Text("Valor Fixo da Parcela Mensal (R$)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                    FinancIACurrencyField(
+                        valueDigits = instValueDigits,
+                        onValueDigitsChange = { instValueDigits = it },
+                        label = "Valor Fixo da Parcela Mensal"
                     )
+                    if (renegotiateInst > 0.0) {
+                        Text(
+                            text = "Total do acordo (${renegotiateCount}x): ${currencyFormatter.format(renegotiateTotal)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = ExpenseRed
+                        )
+                    }
                     OutlinedTextField(
                         value = dueDayText,
-                        onValueChange = { dueDayText = it },
+                        onValueChange = { dueDayText = it.filter { ch -> ch.isDigit() }.take(2) },
                         label = { Text("Dia do Vencimento") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
@@ -1286,7 +1287,7 @@ fun DashboardScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val instAmt = instValueText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                        val instAmt = CurrencyInputFormatter.doubleFromDigits(instValueDigits)
                         val total = countText.toIntOrNull()?.coerceIn(1, 360) ?: 12
                         val day = dueDayText.toIntOrNull()?.coerceIn(1, 31) ?: 10
                         if (cardName.isNotBlank() && instAmt > 0.0) {
@@ -1319,8 +1320,8 @@ fun DashboardScreen(
     // Modal de Meta de Orçamento Individual por Categoria
     if (showCategoryBudgetDialog) {
         var selectedCatForBudget by remember { mutableStateOf(TransactionCategory.ALIMENTACAO.label) }
-        var catLimitText by remember(selectedCatForBudget) {
-            mutableStateOf((categoryBudgets[selectedCatForBudget] ?: 0.0).takeIf { it > 0 }?.toString() ?: "")
+        var catLimitDigits by remember(selectedCatForBudget) {
+            mutableStateOf(CurrencyInputFormatter.digitsFromDouble(categoryBudgets[selectedCatForBudget] ?: 0.0))
         }
 
         AlertDialog(
@@ -1329,7 +1330,7 @@ fun DashboardScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Escolha a categoria na caixa abaixo e defina o limite mensal para ela (deixe 0 para remover o limite):",
+                        text = "Escolha a categoria na caixa abaixo e defina o limite mensal para ela (deixe vazio para remover o limite):",
                         style = MaterialTheme.typography.bodySmall
                     )
                     FinancIADropdownField(
@@ -1341,23 +1342,21 @@ fun DashboardScreen(
                         ),
                         onOptionSelected = {
                             selectedCatForBudget = it
-                            catLimitText = (categoryBudgets[it] ?: 0.0).takeIf { v -> v > 0 }?.toString() ?: ""
+                            catLimitDigits = CurrencyInputFormatter.digitsFromDouble(categoryBudgets[it] ?: 0.0)
                         },
                         optionIconProvider = { CategoryIconMapper.getIcon(it) }
                     )
-                    FinancIATextField(
-                        value = catLimitText,
-                        onValueChange = { catLimitText = it },
-                        label = "Limite Mensal da Categoria",
-                        prefixText = "R$ ",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    FinancIACurrencyField(
+                        valueDigits = catLimitDigits,
+                        onValueDigitsChange = { catLimitDigits = it },
+                        label = "Limite Mensal da Categoria"
                     )
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        val lim = catLimitText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                        val lim = CurrencyInputFormatter.doubleFromDigits(catLimitDigits)
                         onSaveCategoryBudget(selectedCatForBudget, lim)
                         showCategoryBudgetDialog = false
                     }
@@ -1375,7 +1374,9 @@ fun DashboardScreen(
 
     // Modal de Meta de Orçamento Mensal
     if (showBudgetDialog) {
-        var budgetInput by remember { mutableStateOf(if (monthlyBudget > 0) monthlyBudget.toString() else "") }
+        var budgetDigits by remember {
+            mutableStateOf(CurrencyInputFormatter.digitsFromDouble(monthlyBudget))
+        }
         AlertDialog(
             onDismissRequest = { showBudgetDialog = false },
             title = { Text("Meta de Teto de Gastos Mensal") },
@@ -1385,19 +1386,16 @@ fun DashboardScreen(
                         text = "Defina quanto você planeja gastar no máximo por mês. O FinancIA exibirá alertas visuais conforme seus gastos avançarem.",
                         style = MaterialTheme.typography.bodySmall
                     )
-                    OutlinedTextField(
-                        value = budgetInput,
-                        onValueChange = { budgetInput = it },
-                        label = { Text("Limite Mensal (R$)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                    FinancIACurrencyField(
+                        valueDigits = budgetDigits,
+                        onValueDigitsChange = { budgetDigits = it },
+                        label = "Limite Mensal"
                     )
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    val value = budgetInput.replace(",", ".").toDoubleOrNull() ?: 0.0
+                    val value = CurrencyInputFormatter.doubleFromDigits(budgetDigits)
                     onSaveMonthlyBudget(value)
                     showBudgetDialog = false
                 }) {
@@ -1416,7 +1414,9 @@ fun DashboardScreen(
     if (editingTransaction != null) {
         val txToEdit = editingTransaction!!
         var editTitle by remember(txToEdit) { mutableStateOf(txToEdit.title) }
-        var editAmount by remember(txToEdit) { mutableStateOf(txToEdit.amount.toString()) }
+        var editAmountDigits by remember(txToEdit) {
+            mutableStateOf(CurrencyInputFormatter.digitsFromDouble(txToEdit.amount))
+        }
         var editCategory by remember(txToEdit) { mutableStateOf(txToEdit.category) }
         var editPayment by remember(txToEdit) { mutableStateOf(txToEdit.paymentMethod) }
         var editAccount by remember(txToEdit) { mutableStateOf(txToEdit.displayAccountGroup) }
@@ -1434,12 +1434,10 @@ fun DashboardScreen(
                         label = "Descrição"
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FinancIATextField(
-                            value = editAmount,
-                            onValueChange = { editAmount = it },
+                        FinancIACurrencyField(
+                            valueDigits = editAmountDigits,
+                            onValueDigitsChange = { editAmountDigits = it },
                             label = "Valor",
-                            prefixText = "R$ ",
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f)
                         )
                         FinancIADatePickerField(
@@ -1547,7 +1545,8 @@ fun DashboardScreen(
             },
             confirmButton = {
                 Button(onClick = {
-                    val newAmt = editAmount.replace(",", ".").toDoubleOrNull() ?: txToEdit.amount
+                    val parsedAmt = CurrencyInputFormatter.doubleFromDigits(editAmountDigits)
+                    val newAmt = if (parsedAmt > 0.0) parsedAmt else txToEdit.amount
                     if (editTitle.isNotBlank() && newAmt > 0) {
                         onEditTransaction(
                             txToEdit.copy(

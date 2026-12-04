@@ -78,6 +78,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.financia.app.core.util.BoletoBarcodeParser
 import com.financia.app.core.util.CreditCardInvoiceCalculator
+import com.financia.app.core.util.CurrencyInputFormatter
 import com.financia.app.core.util.FrequentExpenseTemplate
 import com.financia.app.core.util.SmartEntryParser
 import com.financia.app.data.model.AiExtractedTransaction
@@ -86,6 +87,7 @@ import com.financia.app.data.model.CreditCardItem
 import com.financia.app.data.model.ExpenseNature
 import com.financia.app.data.model.TransactionCategory
 import com.financia.app.ui.components.CategoryIconMapper
+import com.financia.app.ui.components.FinancIACurrencyField
 import com.financia.app.ui.components.FinancIADatePickerField
 import com.financia.app.ui.components.FinancIADropdownField
 import com.financia.app.ui.components.FinancIAPrimaryButton
@@ -128,7 +130,7 @@ fun SmartEntryScreen(
 
     var naturalInput by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
-    var amountText by remember { mutableStateOf("") }
+    var amountDigits by remember { mutableStateOf("") }
     var isIncome by remember { mutableStateOf(false) }
     var selectedCategory by remember { mutableStateOf(TransactionCategory.ALIMENTACAO.label) }
     var selectedPayment by remember { mutableStateOf("Pix") }
@@ -153,11 +155,7 @@ fun SmartEntryScreen(
         val parsed = BoletoBarcodeParser.parse(rawCode) ?: return false
         title = parsed.title
         if (parsed.amount > 0.0) {
-            amountText = if (parsed.amount % 1.0 == 0.0) {
-                parsed.amount.toInt().toString()
-            } else {
-                String.format(Locale.US, "%.2f", parsed.amount)
-            }
+            amountDigits = CurrencyInputFormatter.digitsFromDouble(parsed.amount)
         }
         isIncome = false
         selectedCategory = parsed.category.label
@@ -248,15 +246,7 @@ fun SmartEntryScreen(
     LaunchedEffect(pendingAiDraft) {
         if (pendingAiDraft != null) {
             title = pendingAiDraft.title
-            amountText = if (pendingAiDraft.amount > 0) {
-                if (pendingAiDraft.amount % 1.0 == 0.0) {
-                    pendingAiDraft.amount.toInt().toString()
-                } else {
-                    String.format(Locale.US, "%.2f", pendingAiDraft.amount)
-                }
-            } else {
-                ""
-            }
+            amountDigits = CurrencyInputFormatter.digitsFromDouble(pendingAiDraft.amount)
             isIncome = pendingAiDraft.type.equals("INCOME", ignoreCase = true)
             val resolvedCategory = categoryOptions.firstOrNull {
                 it.equals(pendingAiDraft.category, ignoreCase = true)
@@ -566,11 +556,7 @@ fun SmartEntryScreen(
                                 AssistChip(
                                     onClick = {
                                         title = tpl.title
-                                        amountText = if (tpl.amount % 1.0 == 0.0) {
-                                            tpl.amount.toInt().toString()
-                                        } else {
-                                            String.format(Locale.US, "%.2f", tpl.amount)
-                                        }
+                                        amountDigits = CurrencyInputFormatter.digitsFromDouble(tpl.amount)
                                         isIncome = false
                                         selectedCategory = tpl.category
                                         selectedPayment = tpl.paymentMethod
@@ -662,16 +648,14 @@ fun SmartEntryScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    FinancIATextField(
-                        value = amountText,
-                        onValueChange = { amountText = it },
+                    FinancIACurrencyField(
+                        valueDigits = amountDigits,
+                        onValueDigitsChange = { amountDigits = it },
                         label = if (!isIncome && installmentCount > 1) {
                             "Valor Total (${installmentCount}x)"
                         } else {
                             "Valor"
                         },
-                        prefixText = "R$ ",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1.1f)
                     )
 
@@ -690,13 +674,12 @@ fun SmartEntryScreen(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    val currentVal = amountText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                    val currentVal = CurrencyInputFormatter.doubleFromDigits(amountDigits)
 
                     AssistChip(
                         onClick = {
                             if (currentVal > 0) {
-                                val half = (currentVal / 2.0 * 100.0).toInt() / 100.0
-                                amountText = if (half % 1.0 == 0.0) half.toInt().toString() else String.format(Locale.US, "%.2f", half)
+                                amountDigits = CurrencyInputFormatter.digitsFromDouble(currentVal / 2.0)
                             }
                         },
                         label = {
@@ -713,8 +696,7 @@ fun SmartEntryScreen(
                     AssistChip(
                         onClick = {
                             if (currentVal > 0) {
-                                val third = (currentVal / 3.0 * 100.0).toInt() / 100.0
-                                amountText = if (third % 1.0 == 0.0) third.toInt().toString() else String.format(Locale.US, "%.2f", third)
+                                amountDigits = CurrencyInputFormatter.digitsFromDouble(currentVal / 3.0)
                             }
                         },
                         label = { Text("÷ 3", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) }
@@ -722,31 +704,28 @@ fun SmartEntryScreen(
 
                     AssistChip(
                         onClick = {
-                            val next = currentVal + 10.0
-                            amountText = if (next % 1.0 == 0.0) next.toInt().toString() else String.format(Locale.US, "%.2f", next)
+                            amountDigits = CurrencyInputFormatter.digitsFromDouble(currentVal + 10.0)
                         },
                         label = { Text("+ R$ 10", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) }
                     )
 
                     AssistChip(
                         onClick = {
-                            val next = currentVal + 50.0
-                            amountText = if (next % 1.0 == 0.0) next.toInt().toString() else String.format(Locale.US, "%.2f", next)
+                            amountDigits = CurrencyInputFormatter.digitsFromDouble(currentVal + 50.0)
                         },
                         label = { Text("+ R$ 50", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) }
                     )
 
                     AssistChip(
                         onClick = {
-                            val next = currentVal + 100.0
-                            amountText = if (next % 1.0 == 0.0) next.toInt().toString() else String.format(Locale.US, "%.2f", next)
+                            amountDigits = CurrencyInputFormatter.digitsFromDouble(currentVal + 100.0)
                         },
                         label = { Text("+ R$ 100", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) }
                     )
 
-                    if (amountText.isNotBlank()) {
+                    if (amountDigits.isNotBlank()) {
                         AssistChip(
-                            onClick = { amountText = "" },
+                            onClick = { amountDigits = "" },
                             label = { Text("Limpar ✕", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false) }
                         )
                     }
@@ -881,7 +860,7 @@ fun SmartEntryScreen(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                val parsedAmount = amountText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                val parsedAmount = CurrencyInputFormatter.doubleFromDigits(amountDigits)
                 FinancIAPrimaryButton(
                     text = if (!isIncome && installmentCount > 1) {
                         "Salvar ${installmentCount} Parcelas no Firestore"

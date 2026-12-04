@@ -1,7 +1,7 @@
 {
-  "versionCode": 19,
-  "versionName": "2.0.3",
-  "title": "FinancIA v2.0.3 — Contas Fixas Aprimoradas & Conta Conjunta Mais Limpa",
-  "notes": "• Contas Fixas sem baixa automática: informar ou editar o valor do mês mantém a conta como Pendente até você tocar em \"Marcar Pago\" (com opção de \"Desmarcar Pago\" preservando o valor)\n• Contas Fixas sem vínculo de banco: lançamentos de contas fixas aparecem marcados como \"Fixa\" no extrato/PDF e agrupados no card próprio \"Contas Fixas\" em Movimentação por Conta\n• Conta Conjunta renomeada e mais limpa: \"Modo Casal\" renomeado para \"Conta Conjunta\" em todo o app, bloco redundante removido do Perfil e código de compartilhamento exibido somente dentro da Conta Conjunta",
-  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.3/FinancIA.apk"
+  "versionCode": 20,
+  "versionName": "2.0.4",
+  "title": "FinancIA v2.0.4 — Digitação Monetária Automática, Água/Luz Zerando no Mês Seguinte & Soma Total de Empréstimos",
+  "notes": "• Valores sem vírgula ou ponto em todo o app: todos os 20 campos de valor agora formatam automaticamente centavos e milhares enquanto você digita apenas números (estilo app de banco, com suporte a colagem)\n• Contas Fixas de Água e Luz zerando no próximo mês: faturas variáveis (Água, Luz/Energia ou marcadas como variáveis) iniciam zeradas a cada novo mês mantendo a média anterior como referência, enquanto contas fixas (Aluguel, Internet) repetem o valor normalmente\n• Empréstimos e Renegociações com soma total ao vivo e edição: ao configurar parcelas (ou informar o valor total), o app calcula na hora o Valor Total do Contrato, Total Já Pago e Quanto Falta Pagar, além de permitir editar contratos já cadastrados",
+  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.4/FinancIA.apk"
 }

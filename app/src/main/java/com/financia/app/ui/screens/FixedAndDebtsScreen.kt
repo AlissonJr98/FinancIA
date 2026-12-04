@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
@@ -49,8 +50,12 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.ui.text.style.TextDecoration
 import kotlin.math.pow
+import com.financia.app.core.util.CurrencyInputFormatter
+import com.financia.app.ui.components.FinancIACurrencyField
 import com.financia.app.ui.components.FinancIASegmentedFilter
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -129,6 +134,7 @@ fun FixedAndDebtsScreen(
     var markPaidAfterSavingAmount by remember { mutableStateOf(false) }
 
     var showAddLoanDialog by remember { mutableStateOf(false) }
+    var editingLoanDialog by remember { mutableStateOf<LoanContract?>(null) }
     var loanToAmortizeDialog by remember { mutableStateOf<LoanContract?>(null) }
 
     var showAddGoalDialog by remember { mutableStateOf(false) }
@@ -140,15 +146,20 @@ fun FixedAndDebtsScreen(
     if (showAddFixedBillDialog) {
         var billName by remember { mutableStateOf("") }
         var billDueDay by remember { mutableStateOf("10") }
-        var billDefaultAmt by remember { mutableStateOf("") }
+        var billDefaultDigits by remember { mutableStateOf("") }
+        var resetsEachMonth by remember { mutableStateOf(false) }
+        var userTouchedResetSwitch by remember { mutableStateOf(false) }
 
         AlertDialog(
             onDismissRequest = { showAddFixedBillDialog = false },
             title = { Text("Nova Conta Fixa Mensal") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
-                        text = "Ex: Água, Energia Elétrica, Internet, Gás, Condomínio ou Aluguel. Ela ficará fixa todo mês e você só informa o valor que veio na fatura daquele mês!",
+                        text = "Ex: Água, Energia (Luz), Internet, Gás, Condomínio ou Aluguel. Contas de Água e Luz zeram automaticamente no próximo mês!",
                         style = MaterialTheme.typography.bodySmall
                     )
                     Row(
@@ -157,34 +168,69 @@ fun FixedAndDebtsScreen(
                     ) {
                         listOf("Água", "Energia (Luz)", "Internet", "Gás", "Aluguel").forEach { preset ->
                             AssistChip(
-                                onClick = { billName = preset },
+                                onClick = {
+                                    billName = preset
+                                    if (!userTouchedResetSwitch) {
+                                        resetsEachMonth = FixedBillTemplate.isVariableUtilityName(preset)
+                                    }
+                                },
                                 label = { Text(preset, style = MaterialTheme.typography.labelSmall) }
                             )
                         }
                     }
                     OutlinedTextField(
                         value = billName,
-                        onValueChange = { billName = it },
-                        label = { Text("Nome da Conta (ex: Água Sabesp)") },
+                        onValueChange = { nextName ->
+                            billName = nextName
+                            if (!userTouchedResetSwitch) {
+                                resetsEachMonth = FixedBillTemplate.isVariableUtilityName(nextName)
+                            }
+                        },
+                        label = { Text("Nome da Conta (ex: Água, Luz, Internet)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = billDueDay,
-                        onValueChange = { billDueDay = it },
+                        onValueChange = { billDueDay = it.filter { ch -> ch.isDigit() }.take(2) },
                         label = { Text("Dia do Vencimento (1 a 31)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
-                        value = billDefaultAmt,
-                        onValueChange = { billDefaultAmt = it },
-                        label = { Text("Valor Médio/Base Estimado (R$ - opcional)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Valor muda todo mês",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (resetsEachMonth) "Zera no mês seguinte (ideal p/ Água e Luz)"
+                                else "Repete o valor fixo todo mês",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = resetsEachMonth,
+                            onCheckedChange = {
+                                userTouchedResetSwitch = true
+                                resetsEachMonth = it
+                            }
+                        )
+                    }
+                    if (!resetsEachMonth) {
+                        FinancIACurrencyField(
+                            valueDigits = billDefaultDigits,
+                            onValueDigitsChange = { billDefaultDigits = it },
+                            label = "Valor Fixo Mensal (opcional)"
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -192,13 +238,14 @@ fun FixedAndDebtsScreen(
                     onClick = {
                         if (billName.isNotBlank()) {
                             val day = billDueDay.toIntOrNull()?.coerceIn(1, 31) ?: 10
-                            val baseAmt = billDefaultAmt.replace(",", ".").toDoubleOrNull() ?: 0.0
+                            val baseAmt = if (resetsEachMonth) 0.0 else CurrencyInputFormatter.doubleFromDigits(billDefaultDigits)
                             onSaveFixedBill(
                                 FixedBillTemplate(
                                     name = billName.trim(),
                                     category = TransactionCategory.MORADIA.label,
                                     dueDay = day,
-                                    defaultAmount = baseAmt
+                                    defaultAmount = baseAmt,
+                                    isFixedValue = !resetsEachMonth
                                 )
                             )
                             showAddFixedBillDialog = false
@@ -219,8 +266,8 @@ fun FixedAndDebtsScreen(
     // --- Modal: Informar/Editar Valor do Mês (SEM dar baixa automática como paga!) ---
     if (billToEditAmountDialog != null) {
         val bill = billToEditAmountDialog!!
-        val initialVal = bill.amountForMonth(monthKey).takeIf { it > 0 }?.toString() ?: ""
-        var monthAmountText by remember(bill) { mutableStateOf(initialVal) }
+        val initialDigits = CurrencyInputFormatter.digitsFromDouble(bill.amountForMonth(monthKey))
+        var monthAmountDigits by remember(bill) { mutableStateOf(initialDigits) }
         val avgPrev = bill.averagePreviousAmount(monthKey)
 
         AlertDialog(
@@ -254,20 +301,17 @@ fun FixedAndDebtsScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                     }
-                    OutlinedTextField(
-                        value = monthAmountText,
-                        onValueChange = { monthAmountText = it },
-                        label = { Text("Valor deste mês (R$)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                    FinancIACurrencyField(
+                        valueDigits = monthAmountDigits,
+                        onValueDigitsChange = { monthAmountDigits = it },
+                        label = "Valor deste mês"
                     )
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        val amt = monthAmountText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                        val amt = CurrencyInputFormatter.doubleFromDigits(monthAmountDigits)
                         if (amt > 0.0) {
                             if (markPaidAfterSavingAmount) {
                                 onPayFixedBillForMonth(bill, monthKey, amt)
@@ -295,25 +339,58 @@ fun FixedAndDebtsScreen(
         )
     }
 
-    // --- Modal: Novo Empréstimo, Financiamento ou Renegociação ---
-    if (showAddLoanDialog) {
-        var loanTitle by remember { mutableStateOf("") }
-        var selectedLoanType by remember { mutableStateOf(LoanType.EMPRESTIMO.label) }
-        var installmentAmtText by remember { mutableStateOf("") }
-        var totalInstallmentsText by remember { mutableStateOf("48") }
-        var paidInstallmentsText by remember { mutableStateOf("0") }
-        var dueDayText by remember { mutableStateOf("15") }
-        var interestText by remember { mutableStateOf("") }
+    // --- Modal: Novo ou Editar Empréstimo, Financiamento ou Renegociação ---
+    if (showAddLoanDialog || editingLoanDialog != null) {
+        val editingLoan = editingLoanDialog
+        var loanTitle by remember(editingLoan) { mutableStateOf(editingLoan?.title ?: "") }
+        var selectedLoanType by remember(editingLoan) { mutableStateOf(editingLoan?.loanType ?: LoanType.EMPRESTIMO.label) }
+        var inputMode by remember(editingLoan) { mutableStateOf("Por Parcela") }
+        var amountDigits by remember(editingLoan) {
+            mutableStateOf(CurrencyInputFormatter.digitsFromDouble(editingLoan?.installmentAmount ?: 0.0))
+        }
+        var totalInstallmentsText by remember(editingLoan) {
+            mutableStateOf((editingLoan?.totalInstallments ?: 48).toString())
+        }
+        var paidInstallmentsText by remember(editingLoan) {
+            mutableStateOf((editingLoan?.paidInstallments ?: 0).toString())
+        }
+        var dueDayText by remember(editingLoan) {
+            mutableStateOf((editingLoan?.dueDay ?: 15).toString())
+        }
+        var interestText by remember(editingLoan) {
+            val rate = editingLoan?.interestRateMonthly ?: 0.0
+            mutableStateOf(if (rate > 0.0) rate.toString() else "")
+        }
+
+        val parsedTotalInst = (totalInstallmentsText.toIntOrNull() ?: 1).coerceIn(1, 480)
+        val parsedPaidInst = (paidInstallmentsText.toIntOrNull() ?: 0).coerceIn(0, parsedTotalInst)
+        val parsedRemainingInst = (parsedTotalInst - parsedPaidInst).coerceAtLeast(0)
+        val enteredMoney = CurrencyInputFormatter.doubleFromDigits(amountDigits)
+        val computedInstallment = if (inputMode == "Por Total") {
+            if (parsedTotalInst > 0) enteredMoney / parsedTotalInst else 0.0
+        } else {
+            enteredMoney
+        }
+        val computedTotalContract = computedInstallment * parsedTotalInst
+        val computedPaidTotal = computedInstallment * parsedPaidInst
+        val computedRemainingTotal = computedInstallment * parsedRemainingInst
 
         AlertDialog(
-            onDismissRequest = { showAddLoanDialog = false },
-            title = { Text("Novo Empréstimo / Financiamento / Renegociação") },
+            onDismissRequest = {
+                showAddLoanDialog = false
+                editingLoanDialog = null
+            },
+            title = {
+                Text(
+                    if (editingLoan != null) "Editar Empréstimo / Renegociação"
+                    else "Novo Empréstimo / Renegociação"
+                )
+            },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Ideal para contratos de parcelas longas (12x, 36x, 48x, 60x, 120x, 360x) ou acordos de cartão de crédito.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     FinancIADropdownField(
                         label = "Tipo de Contrato / Dívida",
                         selectedValue = selectedLoanType,
@@ -323,22 +400,30 @@ fun FixedAndDebtsScreen(
                     OutlinedTextField(
                         value = loanTitle,
                         onValueChange = { loanTitle = it },
-                        label = { Text("Descrição (ex: Financiamento Carro / Renegociação Nubank)") },
+                        label = { Text("Descrição (ex: Financiamento Carro / Renegociação)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
-                        value = installmentAmtText,
-                        onValueChange = { installmentAmtText = it },
-                        label = { Text("Valor Fixo da Parcela Mensal (R$)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                    FinancIASegmentedFilter(
+                        options = listOf("Por Parcela", "Por Total"),
+                        selectedOption = inputMode,
+                        onOptionSelected = { nextMode ->
+                            if (nextMode != inputMode) {
+                                val nextVal = if (nextMode == "Por Total") computedTotalContract else computedInstallment
+                                amountDigits = CurrencyInputFormatter.digitsFromDouble(nextVal)
+                                inputMode = nextMode
+                            }
+                        }
+                    )
+                    FinancIACurrencyField(
+                        valueDigits = amountDigits,
+                        onValueDigitsChange = { amountDigits = it },
+                        label = if (inputMode == "Por Total") "Valor Total do Contrato" else "Valor da Parcela Mensal"
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = totalInstallmentsText,
-                            onValueChange = { totalInstallmentsText = it },
+                            onValueChange = { totalInstallmentsText = it.filter { ch -> ch.isDigit() }.take(3) },
                             label = { Text("Total Parcelas") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
@@ -346,7 +431,7 @@ fun FixedAndDebtsScreen(
                         )
                         OutlinedTextField(
                             value = paidInstallmentsText,
-                            onValueChange = { paidInstallmentsText = it },
+                            onValueChange = { paidInstallmentsText = it.filter { ch -> ch.isDigit() }.take(3) },
                             label = { Text("Já Pagas") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
@@ -356,7 +441,7 @@ fun FixedAndDebtsScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = dueDayText,
-                            onValueChange = { dueDayText = it },
+                            onValueChange = { dueDayText = it.filter { ch -> ch.isDigit() }.take(2) },
                             label = { Text("Dia Venc.") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
@@ -371,38 +456,115 @@ fun FixedAndDebtsScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
+
+                    // Resumo em tempo real da soma total e saldo restante a pagar
+                    if (computedInstallment > 0.0) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Resumo Calculado do Contrato",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("Parcela (${parsedTotalInst}x):", style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        currencyFormatter.format(computedInstallment),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("Valor Total Somado:", style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        currencyFormatter.format(computedTotalContract),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                if (parsedPaidInst > 0) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text("Já Pago (${parsedPaidInst}x):", style = MaterialTheme.typography.bodySmall, color = IncomeGreen)
+                                        Text(
+                                            currencyFormatter.format(computedPaidTotal),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = IncomeGreen
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        "Falta Pagar (${parsedRemainingInst}x):",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ExpenseRed
+                                    )
+                                    Text(
+                                        currencyFormatter.format(computedRemainingTotal),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = ExpenseRed
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        val instAmt = installmentAmtText.replace(",", ".").toDoubleOrNull() ?: 0.0
-                        val totalInst = totalInstallmentsText.toIntOrNull()?.coerceIn(1, 480) ?: 12
-                        val paidInst = paidInstallmentsText.toIntOrNull()?.coerceIn(0, totalInst) ?: 0
                         val dueDay = dueDayText.toIntOrNull()?.coerceIn(1, 31) ?: 15
                         val interest = interestText.replace(",", ".").toDoubleOrNull() ?: 0.0
 
-                        if (loanTitle.isNotBlank() && instAmt > 0.0) {
-                            onSaveLoanContract(
-                                LoanContract(
-                                    title = loanTitle.trim(),
-                                    loanType = selectedLoanType,
-                                    installmentAmount = instAmt,
-                                    totalInstallments = totalInst,
-                                    paidInstallments = paidInst,
-                                    dueDay = dueDay,
-                                    interestRateMonthly = interest
-                                )
+                        if (loanTitle.isNotBlank() && computedInstallment > 0.0) {
+                            val contract = (editingLoan ?: LoanContract()).copy(
+                                title = loanTitle.trim(),
+                                loanType = selectedLoanType,
+                                installmentAmount = computedInstallment,
+                                totalInstallments = parsedTotalInst,
+                                paidInstallments = parsedPaidInst,
+                                dueDay = dueDay,
+                                interestRateMonthly = interest
                             )
+                            onSaveLoanContract(contract)
                             showAddLoanDialog = false
+                            editingLoanDialog = null
                         }
                     }
                 ) {
-                    Text("Salvar Contrato")
+                    Text(if (editingLoan != null) "Salvar Alterações" else "Salvar Contrato")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAddLoanDialog = false }) {
+                TextButton(
+                    onClick = {
+                        showAddLoanDialog = false
+                        editingLoanDialog = null
+                    }
+                ) {
                     Text("Cancelar")
                 }
             }
@@ -431,8 +593,8 @@ fun FixedAndDebtsScreen(
             sumPv
         }
         val simulatedSavings = (nominalTotal - simulatedPresentValue).coerceAtLeast(0.0)
-        var paidValueText by remember(simulatedPresentValue) {
-            mutableStateOf(String.format(java.util.Locale.US, "%.2f", simulatedPresentValue))
+        var paidValueDigits by remember(simulatedPresentValue) {
+            mutableStateOf(CurrencyInputFormatter.digitsFromDouble(simulatedPresentValue))
         }
 
         AlertDialog(
@@ -543,13 +705,10 @@ fun FixedAndDebtsScreen(
                         }
                     }
 
-                    OutlinedTextField(
-                        value = paidValueText,
-                        onValueChange = { paidValueText = it },
-                        label = { Text("Valor Efetivamente Pago com Desconto (R$)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                    FinancIACurrencyField(
+                        valueDigits = paidValueDigits,
+                        onValueDigitsChange = { paidValueDigits = it },
+                        label = "Valor Efetivamente Pago com Desconto"
                     )
                 }
             },
@@ -557,7 +716,8 @@ fun FixedAndDebtsScreen(
                 Button(
                     onClick = {
                         val count = extraCount.coerceIn(1, maxRemaining)
-                        val valuePaid = paidValueText.replace(",", ".").toDoubleOrNull() ?: simulatedPresentValue
+                        val parsedPaid = CurrencyInputFormatter.doubleFromDigits(paidValueDigits)
+                        val valuePaid = if (parsedPaid > 0.0) parsedPaid else simulatedPresentValue
                         onPayOrAmortizeLoan(loan, count, valuePaid, monthKey, true)
                         loanToAmortizeDialog = null
                     }
@@ -576,8 +736,8 @@ fun FixedAndDebtsScreen(
     // --- Modal: Nova Caixinha ---
     if (showAddGoalDialog) {
         var goalTitle by remember { mutableStateOf("") }
-        var targetAmtText by remember { mutableStateOf("") }
-        var currentAmtText by remember { mutableStateOf("0") }
+        var targetAmtDigits by remember { mutableStateOf("") }
+        var currentAmtDigits by remember { mutableStateOf("") }
         var deadlineNote by remember { mutableStateOf("") }
 
         AlertDialog(
@@ -592,21 +752,15 @@ fun FixedAndDebtsScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
-                        value = targetAmtText,
-                        onValueChange = { targetAmtText = it },
-                        label = { Text("Valor da Meta (R$)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                    FinancIACurrencyField(
+                        valueDigits = targetAmtDigits,
+                        onValueDigitsChange = { targetAmtDigits = it },
+                        label = "Valor da Meta"
                     )
-                    OutlinedTextField(
-                        value = currentAmtText,
-                        onValueChange = { currentAmtText = it },
-                        label = { Text("Já Guardado (R$)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                    FinancIACurrencyField(
+                        valueDigits = currentAmtDigits,
+                        onValueDigitsChange = { currentAmtDigits = it },
+                        label = "Já Guardado (opcional)"
                     )
                     OutlinedTextField(
                         value = deadlineNote,
@@ -620,8 +774,8 @@ fun FixedAndDebtsScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val target = targetAmtText.replace(",", ".").toDoubleOrNull() ?: 0.0
-                        val curr = currentAmtText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                        val target = CurrencyInputFormatter.doubleFromDigits(targetAmtDigits)
+                        val curr = CurrencyInputFormatter.doubleFromDigits(currentAmtDigits)
                         if (goalTitle.isNotBlank() && target > 0.0) {
                             onSaveSavingsGoal(
                                 SavingsGoal(
@@ -649,25 +803,22 @@ fun FixedAndDebtsScreen(
     // --- Modal: Guardar Dinheiro na Caixinha ---
     if (goalToDepositDialog != null) {
         val goal = goalToDepositDialog!!
-        var addValueText by remember(goal) { mutableStateOf("") }
+        var addValueDigits by remember(goal) { mutableStateOf("") }
 
         AlertDialog(
             onDismissRequest = { goalToDepositDialog = null },
             title = { Text("Guardar em ${goal.title}") },
             text = {
-                OutlinedTextField(
-                    value = addValueText,
-                    onValueChange = { addValueText = it },
-                    label = { Text("Valor para adicionar (R$)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                FinancIACurrencyField(
+                    valueDigits = addValueDigits,
+                    onValueDigitsChange = { addValueDigits = it },
+                    label = "Valor para adicionar"
                 )
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        val add = addValueText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                        val add = CurrencyInputFormatter.doubleFromDigits(addValueDigits)
                         if (add > 0.0) {
                             onSaveSavingsGoal(goal.copy(currentAmount = goal.currentAmount + add))
                             goalToDepositDialog = null
@@ -689,7 +840,7 @@ fun FixedAndDebtsScreen(
     if (showAddReceivableDialog) {
         var personName by remember { mutableStateOf("") }
         var desc by remember { mutableStateOf("") }
-        var amountText by remember { mutableStateOf("") }
+        var amountDigits by remember { mutableStateOf("") }
         var dueNote by remember { mutableStateOf("") }
 
         AlertDialog(
@@ -715,13 +866,10 @@ fun FixedAndDebtsScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
-                        value = amountText,
-                        onValueChange = { amountText = it },
-                        label = { Text("Valor a Receber (R$)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                    FinancIACurrencyField(
+                        valueDigits = amountDigits,
+                        onValueDigitsChange = { amountDigits = it },
+                        label = "Valor a Receber"
                     )
                     OutlinedTextField(
                         value = dueNote,
@@ -735,7 +883,7 @@ fun FixedAndDebtsScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val amt = amountText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                        val amt = CurrencyInputFormatter.doubleFromDigits(amountDigits)
                         if (personName.isNotBlank() && amt > 0.0) {
                             onSaveReceivable(
                                 ReceivableItem(
@@ -762,6 +910,12 @@ fun FixedAndDebtsScreen(
 
     val totalMonthlyDebtCommitment = remember(loans) {
         loans.filter { it.remainingInstallments > 0 }.sumOf { it.installmentAmount }
+    }
+    val totalContractsAmount = remember(loans) {
+        loans.sumOf { it.totalContractAmount }
+    }
+    val totalPaidDebtBalance = remember(loans) {
+        loans.sumOf { it.paidAmount }
     }
     val totalRemainingDebtBalance = remember(loans) {
         loans.sumOf { it.remainingBalance }
@@ -1058,9 +1212,15 @@ fun FixedAndDebtsScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Parcelas mensais comprometidas: ${currencyFormatter.format(totalMonthlyDebtCommitment)}\nSaldo devedor total restante: ${currencyFormatter.format(totalRemainingDebtBalance)}",
+                                    text = "Parcelas no mês: ${currencyFormatter.format(totalMonthlyDebtCommitment)}\nTotal dos contratos: ${currencyFormatter.format(totalContractsAmount)} • Já pago: ${currencyFormatter.format(totalPaidDebtBalance)}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "Falta pagar no total: ${currencyFormatter.format(totalRemainingDebtBalance)}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = ExpenseRed
                                 )
                             }
                             Button(onClick = { showAddLoanDialog = true }) {
@@ -1162,11 +1322,20 @@ fun FixedAndDebtsScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                IconButton(onClick = { onDeleteLoanContract(loan.id) }) {
-                                    Icon(
-                                        imageVector = Icons.Default.DeleteOutline,
-                                        contentDescription = "Excluir contrato"
-                                    )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = { editingLoanDialog = loan }) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Editar contrato",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    IconButton(onClick = { onDeleteLoanContract(loan.id) }) {
+                                        Icon(
+                                            imageVector = Icons.Default.DeleteOutline,
+                                            contentDescription = "Excluir contrato"
+                                        )
+                                    }
                                 }
                             }
 
@@ -1197,11 +1366,76 @@ fun FixedAndDebtsScreen(
                                 color = MaterialTheme.colorScheme.primary
                             )
 
-                            Text(
-                                text = "Faltam ${loan.remainingInstallments} parcelas • Saldo restante: ${currencyFormatter.format(loan.remainingBalance)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                ) {
+                                    Column(modifier = Modifier.padding(8.dp)) {
+                                        Text(
+                                            text = "Total (${loan.totalInstallments}x)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = currencyFormatter.format(loan.totalContractAmount),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = IncomeGreen.copy(alpha = 0.12f)
+                                ) {
+                                    Column(modifier = Modifier.padding(8.dp)) {
+                                        Text(
+                                            text = "Já Pago",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = IncomeGreen,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = currencyFormatter.format(loan.paidAmount),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = IncomeGreen,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = ExpenseRed.copy(alpha = 0.12f)
+                                ) {
+                                    Column(modifier = Modifier.padding(8.dp)) {
+                                        Text(
+                                            text = "Falta (${loan.remainingInstallments}x)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ExpenseRed,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = currencyFormatter.format(loan.remainingBalance),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = ExpenseRed,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
 
                             if (loan.remainingInstallments > 0) {
                                 Row(

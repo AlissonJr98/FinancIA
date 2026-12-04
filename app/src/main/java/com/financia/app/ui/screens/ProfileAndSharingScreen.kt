@@ -84,6 +84,7 @@ import com.financia.app.core.util.AccountScopeResolver
 import com.financia.app.core.util.AnnualSummary
 import com.financia.app.core.util.AnnualSummaryCalculator
 import com.financia.app.core.util.CoupleSettlementCalculator
+import com.financia.app.core.util.CurrencyInputFormatter
 import com.financia.app.core.util.DashboardVisibilityConfig
 import com.financia.app.core.util.SettlementDirection
 import com.financia.app.data.model.AchievementBadge
@@ -96,6 +97,7 @@ import com.financia.app.data.model.FinancialTransaction
 import com.financia.app.data.model.FixedBillTemplate
 import com.financia.app.data.model.LoanContract
 import com.financia.app.data.model.UserProfileConfig
+import com.financia.app.ui.components.FinancIACurrencyField
 import com.financia.app.ui.components.FinancIADropdownField
 import com.financia.app.ui.components.FinancIAPrimaryButton
 import com.financia.app.ui.components.FinancIASecondaryButton
@@ -246,11 +248,11 @@ fun ProfileAndSharingScreen(
         profileConfig.coupleSplitMode
     }
 
-    var baseSalaryText by remember(effectiveOwnerIncome) {
-        mutableStateOf(if (effectiveOwnerIncome > 0) effectiveOwnerIncome.toString() else "")
+    var baseSalaryDigits by remember(effectiveOwnerIncome) {
+        mutableStateOf(CurrencyInputFormatter.digitsFromDouble(effectiveOwnerIncome))
     }
-    var partnerSalaryText by remember(effectivePartnerIncome) {
-        mutableStateOf(if (effectivePartnerIncome > 0) effectivePartnerIncome.toString() else "")
+    var partnerSalaryDigits by remember(effectivePartnerIncome) {
+        mutableStateOf(CurrencyInputFormatter.digitsFromDouble(effectivePartnerIncome))
     }
     var payDayText by remember(profileConfig.payDay) {
         mutableStateOf(profileConfig.payDay.toString())
@@ -291,8 +293,8 @@ fun ProfileAndSharingScreen(
         }
     }
 
-    val mySalary = baseSalaryText.replace(",", ".").toDoubleOrNull() ?: effectiveOwnerIncome
-    val partnerSalary = partnerSalaryText.replace(",", ".").toDoubleOrNull() ?: effectivePartnerIncome
+    val mySalary = CurrencyInputFormatter.doubleFromDigits(baseSalaryDigits).takeIf { it > 0.0 } ?: effectiveOwnerIncome
+    val partnerSalary = CurrencyInputFormatter.doubleFromDigits(partnerSalaryDigits).takeIf { it > 0.0 } ?: effectivePartnerIncome
     val totalHouseholdSalary = mySalary + partnerSalary
 
     val myShareFraction = remember(selectedSplitOption, mySalary, partnerSalary) {
@@ -528,20 +530,18 @@ fun ProfileAndSharingScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                FinancIATextField(
-                                    value = baseSalaryText,
-                                    onValueChange = { baseSalaryText = it },
+                                FinancIACurrencyField(
+                                    valueDigits = baseSalaryDigits,
+                                    onValueDigitsChange = { baseSalaryDigits = it },
                                     label = "Minha Renda",
                                     prefixText = "${currency.symbol} ",
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     modifier = Modifier.weight(1f)
                                 )
-                                FinancIATextField(
-                                    value = partnerSalaryText,
-                                    onValueChange = { partnerSalaryText = it },
+                                FinancIACurrencyField(
+                                    valueDigits = partnerSalaryDigits,
+                                    onValueDigitsChange = { partnerSalaryDigits = it },
                                     label = "Renda Parceiro(a)",
                                     prefixText = "${currency.symbol} ",
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -556,8 +556,8 @@ fun ProfileAndSharingScreen(
                                     } else {
                                         CoupleSplitMode.FIFTY_FIFTY.name
                                     }
-                                    val parsedOwner = baseSalaryText.replace(",", ".").toDoubleOrNull() ?: 0.0
-                                    val parsedPartner = partnerSalaryText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                                    val parsedOwner = CurrencyInputFormatter.doubleFromDigits(baseSalaryDigits)
+                                    val parsedPartner = CurrencyInputFormatter.doubleFromDigits(partnerSalaryDigits)
                                     onSaveCoupleSplitConfig(
                                         CoupleSplitConfig(
                                             splitMode = chosenSplit,
@@ -862,8 +862,8 @@ fun ProfileAndSharingScreen(
                                 displayName = displayName.trim().ifBlank { "Alisson" },
                                 languageCode = chosenLang.code,
                                 currencyCode = chosenCurr.code,
-                                baseSalary = baseSalaryText.replace(",", ".").toDoubleOrNull() ?: 0.0,
-                                partnerSalary = partnerSalaryText.replace(",", ".").toDoubleOrNull() ?: 0.0,
+                                baseSalary = CurrencyInputFormatter.doubleFromDigits(baseSalaryDigits),
+                                partnerSalary = CurrencyInputFormatter.doubleFromDigits(partnerSalaryDigits),
                                 payDay = payDayText.toIntOrNull()?.coerceIn(1, 31) ?: 5,
                                 coupleSplitMode = chosenSplit.name
                             )
