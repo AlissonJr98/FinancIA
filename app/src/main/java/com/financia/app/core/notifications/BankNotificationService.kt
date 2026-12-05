@@ -1,23 +1,30 @@
 package com.financia.app.core.notifications
 
 import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import androidx.core.app.NotificationCompat
+import com.financia.app.MainActivity
+import com.financia.app.R
 import com.financia.app.core.util.AccountScopeResolver
-import com.financia.app.data.model.FinancialTransaction
 import com.financia.app.data.model.TransactionType
 import com.financia.app.data.repository.AiFinancialRepository
-import com.financia.app.data.repository.TransactionRepository
 import com.google.firebase.auth.FirebaseAuth
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.text.NumberFormat
+import java.util.Locale
 import javax.inject.Inject
 
 /**
@@ -35,7 +42,7 @@ class BankNotificationService : NotificationListenerService() {
     lateinit var aiRepository: AiFinancialRepository
 
     @Inject
-    lateinit var transactionRepository: TransactionRepository
+    lateinit var pendingBankCaptureStore: PendingBankCaptureStore
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -103,30 +110,66 @@ class BankNotificationService : NotificationListenerService() {
                 .getOrElse { aiRepository.fallbackHeuristicParse(fullMessage) }
 
             if (extracted.amount > 0.0) {
-                val tx = FinancialTransaction(
+                val txType = if (extracted.type.equals("INCOME", ignoreCase = true)) {
+                    TransactionType.INCOME.name
+                } else {
+                    TransactionType.EXPENSE.name
+                }
+                val capture = PendingBankCapture(
                     title = extracted.title.ifBlank { title.ifBlank { "Transação Bancária" } },
                     amount = extracted.amount,
-                    type = if (extracted.type.equals("INCOME", ignoreCase = true)) {
-                        TransactionType.INCOME.name
-                    } else {
-                        TransactionType.EXPENSE.name
-                    },
+                    type = txType,
                     category = extracted.category,
                     paymentMethod = extracted.paymentMethod,
                     accountName = AccountScopeResolver.sanitizeAccountForMode(extracted.accountName, isCoupleMode = false),
-                    notes = "Capturado automaticamente da notificação: \"$fullMessage\"".take(500),
-                    createdByAi = true,
-                    isRecurring = extracted.isRecurring,
-                    installmentCount = extracted.installmentCount.coerceIn(1, 48)
+                    rawMessage = fullMessage.take(300),
+                    capturedAt = now,
+                    installmentCount = extracted.installmentCount.coerceIn(1, 48),
+                    isRecurring = extracted.isRecurring
                 )
-                // Notificações bancárias automáticas do celular vão sempre apenas para a Conta Pessoal ("")
-                // para nunca misturar gastos individuais dentro da Conta Casal.
-                transactionRepository.addTransaction(tx, sharedSpaceId = "")
+                // Encaminha para a fila de revisão no topo do Início para o usuário confirmar ou descartar
+                pendingBankCaptureStore.enqueue(capture)
+                notifyPendingReview(capture)
             }
         }
     }
 
+    private fun notifyPendingReview(capture: PendingBankCapture) {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                REVIEW_CHANNEL_ID,
+                "Revisão de Notificações Bancárias",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Avisa quando um Pix ou compra de banco entra na fila de revisão"
+            }
+            manager.createNotificationChannel(channel)
+        }
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("target_tab", "DASHBOARD")
+        }
+        val pi = PendingIntent.getActivity(
+            this,
+            409,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val brl = NumberFormat.getCurrencyInstance(Locale("pt", "BR"))
+        val notification = NotificationCompat.Builder(this, REVIEW_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("🔔 Revisar lançamento: ${capture.title}")
+            .setContentText("${brl.format(capture.amount)} (${capture.accountName}) • Toque para confirmar ou ignorar")
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        runCatching { manager.notify(REVIEW_NOTIFICATION_ID, notification) }
+    }
+
     companion object {
+        private const val REVIEW_CHANNEL_ID = "financia_bank_review_queue"
+        private const val REVIEW_NOTIFICATION_ID = 4200
         fun isNotificationListenerEnabled(context: Context): Boolean {
             val flat = Settings.Secure.getString(
                 context.contentResolver,

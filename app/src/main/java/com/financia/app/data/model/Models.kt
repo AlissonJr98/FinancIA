@@ -168,6 +168,7 @@ data class FinancialTransaction(
     val expenseNature: String = ExpenseNature.VARIABLE.name,
     val fixedBillId: String = "",
     val loanId: String = "",
+    val isPaid: Boolean = true,
     val authorName: String = "",
     val authorUid: String = "",
     val createdAt: Long = System.currentTimeMillis()
@@ -213,6 +214,7 @@ data class FinancialTransaction(
             "installmentCount" to installmentCount.coerceIn(1, 480),
             "installmentIndex" to installmentIndex.coerceIn(1, 480),
             "expenseNature" to expenseNature,
+            "isPaid" to isPaid,
             "createdAt" to createdAt
         )
         if (id.isNotBlank()) map["id"] = id.take(128)
@@ -259,6 +261,31 @@ data class FixedBillTemplate(
     fun averagePreviousAmount(excludeMonthKey: String): Double {
         val otherValues = monthlyValues.filterKeys { it != excludeMonthKey }.values.filter { it > 0.0 }
         return if (otherValues.isNotEmpty()) otherValues.average() else defaultAmount
+    }
+
+    fun previousMonthKey(monthKey: String): String? {
+        val parts = monthKey.split("-")
+        if (parts.size != 2) return null
+        val year = parts[0].toIntOrNull() ?: return null
+        val month = parts[1].toIntOrNull() ?: return null
+        if (month !in 1..12) return null
+        return if (month == 1) {
+            String.format(Locale.US, "%04d-12", year - 1)
+        } else {
+            String.format(Locale.US, "%04d-%02d", year, month - 1)
+        }
+    }
+
+    fun previousMonthAmount(monthKey: String): Double {
+        val prevKey = previousMonthKey(monthKey) ?: return 0.0
+        return monthlyValues[prevKey] ?: 0.0
+    }
+
+    fun percentChangeVsPreviousMonth(monthKey: String): Double? {
+        val current = amountForMonth(monthKey)
+        val previous = previousMonthAmount(monthKey)
+        if (current <= 0.0 || previous <= 0.0) return null
+        return ((current - previous) / previous) * 100.0
     }
 
     companion object {
@@ -322,6 +349,7 @@ data class LoanContract(
     val paidInstallments: Int = 0,
     val dueDay: Int = 15,
     val interestRateMonthly: Double = 0.0,
+    val accountName: String = "",
     val notes: String = "",
     val lastPaidMonthKey: String = "",
     val authorName: String = "",
@@ -360,6 +388,7 @@ data class LoanContract(
             "createdAt" to createdAt
         )
         if (id.isNotBlank()) map["id"] = id.take(128)
+        if (accountName.isNotBlank()) map["accountName"] = accountName.take(80)
         if (authorName.isNotBlank()) map["authorName"] = authorName.take(120)
         return map
     }

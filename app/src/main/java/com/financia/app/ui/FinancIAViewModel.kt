@@ -6,6 +6,8 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.financia.app.core.importer.BankStatementImporter
+import com.financia.app.core.notifications.PendingBankCapture
+import com.financia.app.core.notifications.PendingBankCaptureStore
 import com.financia.app.core.update.AppUpdateInfo
 import com.financia.app.core.update.GitHubUpdateChecker
 import com.financia.app.core.util.AccountScopeResolver
@@ -97,8 +99,11 @@ class FinancIAViewModel @Inject constructor(
     private val transactionRepository: TransactionRepository,
     private val aiRepository: AiFinancialRepository,
     private val updateChecker: GitHubUpdateChecker,
-    private val appPreferences: AppPreferences
+    private val appPreferences: AppPreferences,
+    private val pendingBankCaptureStore: PendingBankCaptureStore
 ) : ViewModel() {
+
+    val pendingBankCaptures: StateFlow<List<PendingBankCapture>> = pendingBankCaptureStore.pendingCaptures
 
     private val _uiState = MutableStateFlow(
         FinancIAUiState(
@@ -1175,6 +1180,49 @@ class FinancIAViewModel @Inject constructor(
 
     fun clearLastDeletedTransaction() {
         _uiState.update { it.copy(lastDeletedTransactions = emptyList(), lastDeletedSpaceId = "") }
+    }
+
+    fun toggleTransactionPaid(tx: FinancialTransaction) {
+        viewModelScope.launch {
+            transactionRepository.toggleTransactionPaidStatus(
+                transactionId = tx.id,
+                isPaid = !tx.isPaid,
+                sharedSpaceId = currentActiveSpaceId()
+            )
+        }
+    }
+
+    fun approvePendingBankCapture(capture: PendingBankCapture, saveInCurrentSpace: Boolean = true) {
+        viewModelScope.launch {
+            val spaceId = if (saveInCurrentSpace) currentActiveSpaceId() else ""
+            val isCoupleMode = spaceId.isNotBlank()
+            val tx = FinancialTransaction(
+                title = capture.title.trim(),
+                amount = capture.amount,
+                type = capture.type,
+                category = capture.category,
+                dateTimestamp = capture.capturedAt,
+                paymentMethod = capture.paymentMethod,
+                accountName = AccountScopeResolver.sanitizeAccountForMode(capture.accountName, isCoupleMode),
+                notes = "Confirmado da notificação bancária: \"${capture.rawMessage}\"".take(500),
+                createdByAi = true,
+                isRecurring = capture.isRecurring,
+                installmentCount = capture.installmentCount.coerceIn(1, 48),
+                isPaid = true,
+                authorName = userProfileConfig.value.displayName
+            )
+            transactionRepository.addTransaction(tx, spaceId).onSuccess {
+                pendingBankCaptureStore.remove(capture.id)
+            }
+        }
+    }
+
+    fun dismissPendingBankCapture(captureId: String) {
+        pendingBankCaptureStore.remove(captureId)
+    }
+
+    fun clearAllPendingBankCaptures() {
+        pendingBankCaptureStore.clearAll()
     }
 
     fun duplicateTransaction(tx: FinancialTransaction) {

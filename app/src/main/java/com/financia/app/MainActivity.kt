@@ -152,6 +152,7 @@ fun FinancIAAppRoot(
     val frequentExpenseTemplates by viewModel.frequentExpenseTemplates.collectAsState()
     val coupleSplitConfig by viewModel.coupleSplitConfig.collectAsState()
     val chatMessages by viewModel.chatMessages.collectAsState()
+    val pendingBankCaptures by viewModel.pendingBankCaptures.collectAsState()
 
     val isCoupleModeActive = AccountScopeResolver.isCoupleModeActive(
         isViewingSharedCoupleSpace = uiState.isViewingSharedCoupleSpace,
@@ -601,6 +602,7 @@ fun FinancIAAppRoot(
                             creditCardSummaries = creditCardSummaries,
                             annualSummary = annualSummary,
                             spendingAlerts = spendingAlerts,
+                            pendingBankCaptures = pendingBankCaptures,
                             dashboardVisibility = uiState.dashboardVisibility,
                             categoryBudgets = categoryBudgets,
                             customAccounts = activeCustomAccounts,
@@ -657,6 +659,13 @@ fun FinancIAAppRoot(
                             },
                             onDuplicateTransaction = viewModel::duplicateTransaction,
                             onDeleteTransaction = viewModel::deleteTransaction,
+                            onToggleTransactionPaid = viewModel::toggleTransactionPaid,
+                            onApprovePendingBankCapture = { capture ->
+                                viewModel.approvePendingBankCapture(capture, saveInCurrentSpace = true)
+                                Toast.makeText(context, "Lançamento '${capture.title}' confirmado!", Toast.LENGTH_SHORT).show()
+                            },
+                            onDismissPendingBankCapture = viewModel::dismissPendingBankCapture,
+                            onClearAllPendingBankCaptures = viewModel::clearAllPendingBankCaptures,
                             onMoveTransactionToOtherSpace = viewModel::moveTransactionToOtherSpace,
                             onStopRecurringTransaction = viewModel::stopRecurringFromSelectedMonth,
                             onOpenSmartAdd = { currentTab = MainTab.SMART_ADD },
@@ -679,6 +688,11 @@ fun FinancIAAppRoot(
                             loans = loans,
                             savingsGoals = savingsGoals,
                             receivables = receivables,
+                            availableAccounts = AccountScopeResolver.availableAccountsForMode(
+                                isCoupleMode = isCoupleModeActive,
+                                creditCards = creditCards,
+                                customAccounts = activeCustomAccounts
+                            ),
                             onSaveFixedBill = viewModel::saveFixedBill,
                             onUpdateFixedBillAmountForMonth = viewModel::updateFixedBillAmountForMonth,
                             onPayFixedBillForMonth = viewModel::payFixedBillForMonth,

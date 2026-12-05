@@ -55,6 +55,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.ui.text.style.TextDecoration
 import kotlin.math.pow
 import com.financia.app.core.util.CurrencyInputFormatter
+import com.financia.app.core.util.InstallmentSeriesHelper
 import com.financia.app.ui.components.FinancIACurrencyField
 import com.financia.app.ui.components.FinancIASegmentedFilter
 import androidx.compose.material3.Text
@@ -98,6 +99,7 @@ fun FixedAndDebtsScreen(
     loans: List<LoanContract>,
     savingsGoals: List<SavingsGoal>,
     receivables: List<ReceivableItem>,
+    availableAccounts: List<String> = emptyList(),
     onSaveFixedBill: (FixedBillTemplate) -> Unit,
     onUpdateFixedBillAmountForMonth: (FixedBillTemplate, String, Double) -> Unit = { _, _, _ -> },
     onPayFixedBillForMonth: (FixedBillTemplate, String, Double) -> Unit,
@@ -344,6 +346,15 @@ fun FixedAndDebtsScreen(
         val editingLoan = editingLoanDialog
         var loanTitle by remember(editingLoan) { mutableStateOf(editingLoan?.title ?: "") }
         var selectedLoanType by remember(editingLoan) { mutableStateOf(editingLoan?.loanType ?: LoanType.EMPRESTIMO.label) }
+        val loanAccountOptions = remember(availableAccounts) {
+            (listOf(InstallmentSeriesHelper.LOAN_DEFAULT_ACCOUNT) + availableAccounts).distinct()
+        }
+        var selectedLoanAccount by remember(editingLoan, loanAccountOptions) {
+            mutableStateOf(
+                editingLoan?.accountName?.takeIf { it.isNotBlank() }
+                    ?: InstallmentSeriesHelper.LOAN_DEFAULT_ACCOUNT
+            )
+        }
         var inputMode by remember(editingLoan) { mutableStateOf("Por Parcela") }
         var amountDigits by remember(editingLoan) {
             mutableStateOf(CurrencyInputFormatter.digitsFromDouble(editingLoan?.installmentAmount ?: 0.0))
@@ -403,6 +414,12 @@ fun FixedAndDebtsScreen(
                         label = { Text("Descrição (ex: Financiamento Carro / Renegociação)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
+                    )
+                    FinancIADropdownField(
+                        label = "Conta / Banco Vinculado",
+                        selectedValue = selectedLoanAccount,
+                        options = loanAccountOptions,
+                        onOptionSelected = { selectedLoanAccount = it }
                     )
                     FinancIASegmentedFilter(
                         options = listOf("Por Parcela", "Por Total"),
@@ -547,7 +564,8 @@ fun FixedAndDebtsScreen(
                                 totalInstallments = parsedTotalInst,
                                 paidInstallments = parsedPaidInst,
                                 dueDay = dueDay,
-                                interestRateMonthly = interest
+                                interestRateMonthly = interest,
+                                accountName = selectedLoanAccount.trim()
                             )
                             onSaveLoanContract(contract)
                             showAddLoanDialog = false
@@ -1085,6 +1103,26 @@ fun FixedAndDebtsScreen(
                                 }
                             }
 
+                            val pctVsPrev = bill.percentChangeVsPreviousMonth(monthKey)
+                            val prevMonthAmt = bill.previousMonthAmount(monthKey)
+                            if (pctVsPrev != null && monthVal > 0.0 && abs(pctVsPrev) >= 0.5) {
+                                val isHigher = pctVsPrev > 0
+                                val arrow = if (isHigher) "▲ +" else "▼ "
+                                val pctColor = if (isHigher) ExpenseRed else IncomeGreen
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = pctColor.copy(alpha = 0.12f)
+                                ) {
+                                    Text(
+                                        text = "$arrow${String.format(Locale("pt", "BR"), "%.0f", pctVsPrev)}% vs. mês anterior (${currencyFormatter.format(prevMonthAmt)})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = pctColor,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
                             if (abs(diffFromAvg) >= 1.0 && monthVal > 0.0) {
                                 val comparisonText = if (diffFromAvg > 0) {
                                     "💡 Veio ${currencyFormatter.format(diffFromAvg)} acima da média anterior (${currencyFormatter.format(avgPrev)})"
@@ -1316,11 +1354,34 @@ fun FixedAndDebtsScreen(
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold
                                     )
+                                    val bankSuffix = if (loan.accountName.isNotBlank()) " • ${loan.accountName}" else ""
                                     Text(
-                                        text = "${loan.loanType} • Vence dia ${loan.dueDay}",
+                                        text = "${loan.loanType} • Vence dia ${loan.dueDay}$bankSuffix",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    val payoffText = InstallmentSeriesHelper.payoffMonthLabel(
+                                        remainingInstallments = loan.remainingInstallments,
+                                        referenceMonth = selectedMonth,
+                                        referenceYear = selectedYear
+                                    )
+                                    Surface(
+                                        modifier = Modifier.padding(top = 4.dp),
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (loan.remainingInstallments == 0) {
+                                            IncomeGreen.copy(alpha = 0.14f)
+                                        } else {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                        }
+                                    ) {
+                                        Text(
+                                            text = "🏁 $payoffText",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (loan.remainingInstallments == 0) IncomeGreen else MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(onClick = { editingLoanDialog = loan }) {

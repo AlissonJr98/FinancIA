@@ -582,6 +582,7 @@ fun FinancIASegmentedFilter(
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                val isCompact = options.size >= 4
                 options.forEach { option ->
                     SegmentedFilterItem(
                         option = option,
@@ -589,6 +590,7 @@ fun FinancIASegmentedFilter(
                         count = counts?.get(option),
                         activeColor = optionColors?.get(option) ?: MaterialTheme.colorScheme.primary,
                         icon = optionIcons?.get(option),
+                        compact = isCompact,
                         onSelect = { onOptionSelected(option) },
                         modifier = Modifier.weight(1f)
                     )
@@ -605,6 +607,7 @@ private fun SegmentedFilterItem(
     count: Int?,
     activeColor: Color,
     icon: ImageVector?,
+    compact: Boolean = false,
     onSelect: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -628,7 +631,7 @@ private fun SegmentedFilterItem(
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onSelect()
             }
-            .padding(vertical = 8.dp, horizontal = 8.dp),
+            .padding(vertical = 8.dp, horizontal = if (compact) 4.dp else 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -646,10 +649,11 @@ private fun SegmentedFilterItem(
             }
             Text(
                 text = if (count != null && count > 0) "$option ($count)" else option,
-                style = MaterialTheme.typography.labelMedium,
+                style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                 color = if (isSelected) activeColor else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
         }

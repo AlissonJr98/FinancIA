@@ -47,6 +47,7 @@ rules_version = '2';
 //   - fixedBillId: string (optional, <= 128 chars) - Linked fixed bill template ID
 //   - loanId: string (optional, <= 128 chars) - Linked loan/financing ID
 //   - accountName: string (optional, <= 80 chars) - Bank/wallet account name (e.g., 'Nubank', 'Inter', 'Itaú', 'Carteira')
+//   - isPaid: bool (optional) - Whether the transaction/installment has been paid
 //   - authorName: string (optional, <= 120 chars) - Name of the user who added the transaction
 //   - authorUid: string (optional, <= 128 chars) - UID of the user who added the transaction
 //
@@ -80,6 +81,7 @@ rules_version = '2';
 //   - interestRateMonthly: number (optional, >= 0) - Monthly interest rate (%)
 //   - notes: string (optional, <= 500 chars) - Additional contract notes
 //   - lastPaidMonthKey: string (optional, <= 20 chars) - Last paid YYYY-MM key
+//   - accountName: string (optional, <= 80 chars) - Bank/account name linked to the loan
 //   - authorName: string (optional, <= 120 chars) - Name of the user who created/updated the loan
 //   - authorUid: string (optional, <= 128 chars) - UID of the user who created/updated the loan
 //   - createdAt: number or timestamp (optional, immutable if present) - Creation timestamp
@@ -304,7 +306,7 @@ service cloud.firestore {
         'title', 'amount', 'type', 'category', 'dateTimestamp',
         'id', 'notes', 'paymentMethod', 'createdByAi', 'createdAt',
         'isRecurring', 'recurrenceEndTimestamp', 'installmentCount', 'installmentIndex',
-        'expenseNature', 'fixedBillId', 'loanId', 'accountName',
+        'expenseNature', 'fixedBillId', 'loanId', 'accountName', 'isPaid',
         'authorName', 'authorUid'
       ];
       return hasRequiredFields(requiredFields) &&
@@ -327,6 +329,7 @@ service cloud.firestore {
         isValidOptionalString('fixedBillId', 0, 128) &&
         isValidOptionalString('loanId', 0, 128) &&
         isValidOptionalString('accountName', 0, 80) &&
+        (!('isPaid' in data) || data.isPaid is bool) &&
         isValidOptionalString('authorName', 0, 120) &&
         isValidOptionalString('authorUid', 0, 128);
     }
@@ -363,7 +366,7 @@ service cloud.firestore {
       let allowedFields = [
         'id', 'title', 'loanType', 'installmentAmount',
         'totalInstallments', 'paidInstallments', 'dueDay',
-        'interestRateMonthly', 'notes', 'lastPaidMonthKey', 'createdAt',
+        'interestRateMonthly', 'notes', 'lastPaidMonthKey', 'accountName', 'createdAt',
         'authorName', 'authorUid'
       ];
       return hasRequiredFields(requiredFields) &&
@@ -378,6 +381,7 @@ service cloud.firestore {
         (!('interestRateMonthly' in data) || (data.interestRateMonthly is number && data.interestRateMonthly >= 0)) &&
         isValidOptionalString('notes', 0, 500) &&
         isValidOptionalString('lastPaidMonthKey', 0, 20) &&
+        isValidOptionalString('accountName', 0, 80) &&
         isValidOptionalString('authorName', 0, 120) &&
         isValidOptionalString('authorUid', 0, 128) &&
         (!('createdAt' in data) || isNumberOrTimestamp(data.createdAt));

@@ -1,7 +1,7 @@
 {
-  "versionCode": 22,
-  "versionName": "2.0.6",
-  "title": "FinancIA v2.0.6 — Gráfico Corrigido, Dívidas nos Meses Seguintes & Edição/Exclusão em Série",
-  "notes": "• Gráfico de categorias corrigido: legenda em duas linhas com valor e percentual inteiros (sem quebra de números ou % em nomes longos)\n• Dívidas & Parcelas nos meses seguintes: empréstimos, financiamentos e renegociações agora aparecem automaticamente mês a mês no Início e contam no saldo até a última parcela\n• Exclusão em cascata: ao apagar uma parcela em um mês, as parcelas seguintes da mesma série também são apagadas (preservando meses anteriores e com botão Desfazer)\n• Edição em série: ao editar uma parcela, o valor, nome e dados são atualizados em todas as parcelas da série mantendo o (x/N) e o mês de cada uma",
-  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.6/FinancIA.apk"
+  "versionCode": 23,
+  "versionName": "2.0.7",
+  "title": "FinancIA v2.0.7 — Pago vs. Previsto, Fila Bancária, WorkManager & Polimento Geral",
+  "notes": "• Polimento no Início: badge fixo de parcela (ex.: 2/36) sempre visível ao lado do título e filtros sem cortes de texto\n• Fluxo de caixa real: Saldo Atual (já pago) vs. Saldo Previsto (incluindo parcelas a pagar) com botão de 1 toque Pago / A pagar\n• Contas Fixas (Água/Luz): comparativo percentual automático vs. mês anterior (▲ +X% / ▼ -X%)\n• Dívidas & Cartões: mês exato de quitação (Acaba em Mês/Ano), vínculo de banco no cadastro de empréstimos e sugestão automática de próxima fatura após o fechamento do cartão\n• Automação & WhatsApp: lembretes em segundo plano via WorkManager (mesmo com o app fechado), fila de revisão para notificações de banco (Confirmar/Ignorar) e botão Resumo WhatsApp no Início",
+  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.7/FinancIA.apk"
 }

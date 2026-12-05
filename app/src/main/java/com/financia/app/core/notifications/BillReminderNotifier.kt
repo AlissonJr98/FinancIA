@@ -12,14 +12,49 @@ import com.financia.app.R
 import com.financia.app.data.model.CreditCardItem
 import com.financia.app.data.model.FixedBillTemplate
 import com.financia.app.data.model.LoanContract
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.text.NumberFormat
 import java.util.Calendar
 import java.util.Locale
 
+@Serializable
+data class CachedReminderSnapshot(
+    val isCoupleMode: Boolean = false,
+    val fixedBills: List<CachedFixedBill> = emptyList(),
+    val loans: List<CachedLoan> = emptyList(),
+    val creditCards: List<CachedCreditCard> = emptyList()
+)
+
+@Serializable
+data class CachedFixedBill(
+    val name: String,
+    val dueDay: Int,
+    val paidMonths: Map<String, Boolean> = emptyMap()
+)
+
+@Serializable
+data class CachedLoan(
+    val title: String,
+    val dueDay: Int,
+    val installmentAmount: Double,
+    val remainingInstallments: Int,
+    val lastPaidMonthKey: String = ""
+)
+
+@Serializable
+data class CachedCreditCard(
+    val name: String,
+    val dueDay: Int,
+    val currentInvoice: Double
+)
+
 /**
  * Gerenciador de Lembretes Locais Automáticos no Celular:
- * Verifica Contas Fixas (Água, Luz, Internet...) e Parcelas de Empréstimos que vencem hoje ou nos
- * próximos 2 dias e dispara uma notificação nativa no Android para o usuário não pagar juros.
+ * Verifica Contas Fixas (Água, Luz, Internet...), Parcelas de Empréstimos e Faturas de Cartão
+ * que vencem hoje ou nos próximos 2 dias e dispara notificação nativa no Android — tanto com o
+ * app aberto quanto em segundo plano via WorkManager.
  */
 object BillReminderNotifier {
 
@@ -28,13 +63,89 @@ object BillReminderNotifier {
     private const val NOTIFICATION_ID_PERSONAL = 4100
     private const val NOTIFICATION_ID_COUPLE = 4101
 
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    fun saveSnapshotForBackground(
+        context: Context,
+        fixedBills: List<FixedBillTemplate>,
+        loans: List<LoanContract>,
+        creditCards: List<CreditCardItem>,
+        isCoupleMode: Boolean
+    ) {
+        val snapshot = CachedReminderSnapshot(
+            isCoupleMode = isCoupleMode,
+            fixedBills = fixedBills.map {
+                CachedFixedBill(name = it.name, dueDay = it.dueDay, paidMonths = it.paidMonths)
+            },
+            loans = loans.map {
+                CachedLoan(
+                    title = it.title,
+                    dueDay = it.dueDay,
+                    installmentAmount = it.installmentAmount,
+                    remainingInstallments = it.remainingInstallments,
+                    lastPaidMonthKey = it.lastPaidMonthKey
+                )
+            },
+            creditCards = creditCards.map {
+                CachedCreditCard(name = it.name, dueDay = it.dueDay, currentInvoice = it.currentInvoice)
+            }
+        )
+        val spaceKey = if (isCoupleMode) "couple" else "personal"
+        val prefs = context.getSharedPreferences(PREFS_REMINDERS, Context.MODE_PRIVATE)
+        runCatching {
+            prefs.edit().putString("snapshot_$spaceKey", json.encodeToString(snapshot)).apply()
+        }
+    }
+
+    fun checkAndNotifyFromCachedSnapshots(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_REMINDERS, Context.MODE_PRIVATE)
+        listOf(false, true).forEach { coupleMode ->
+            val spaceKey = if (coupleMode) "couple" else "personal"
+            val raw = prefs.getString("snapshot_$spaceKey", null) ?: return@forEach
+            val snap = runCatching { json.decodeFromString<CachedReminderSnapshot>(raw) }.getOrNull()
+                ?: return@forEach
+
+            val bills = snap.fixedBills.map {
+                FixedBillTemplate(name = it.name, dueDay = it.dueDay, paidMonths = it.paidMonths)
+            }
+            val loans = snap.loans.map {
+                LoanContract(
+                    title = it.title,
+                    dueDay = it.dueDay,
+                    installmentAmount = it.installmentAmount,
+                    totalInstallments = it.remainingInstallments.coerceAtLeast(1),
+                    paidInstallments = if (it.remainingInstallments <= 0) 1 else 0,
+                    lastPaidMonthKey = it.lastPaidMonthKey
+                )
+            }
+            val cards = snap.creditCards.map {
+                CreditCardItem(name = it.name, dueDay = it.dueDay, currentInvoice = it.currentInvoice)
+            }
+            checkAndNotifyDueBills(
+                context = context,
+                fixedBills = bills,
+                loans = loans,
+                creditCards = cards,
+                isCoupleMode = coupleMode,
+                persistSnapshot = false
+            )
+        }
+    }
+
     fun checkAndNotifyDueBills(
         context: Context,
         fixedBills: List<FixedBillTemplate>,
         loans: List<LoanContract>,
         creditCards: List<CreditCardItem> = emptyList(),
-        isCoupleMode: Boolean = false
+        isCoupleMode: Boolean = false,
+        persistSnapshot: Boolean = true
     ) {
+        if (persistSnapshot) {
+            saveSnapshotForBackground(context, fixedBills, loans, creditCards, isCoupleMode)
+        }
         if (fixedBills.isEmpty() && loans.isEmpty() && creditCards.none { it.currentInvoice > 0.0 }) return
 
         val cal = Calendar.getInstance()
@@ -99,10 +210,11 @@ object BillReminderNotifier {
 
         val openAppIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("target_tab", "FIXED_AND_DEBTS")
         }
         val pendingIntent = PendingIntent.getActivity(
             context,
-            401,
+            if (isCoupleMode) 402 else 401,
             openAppIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )

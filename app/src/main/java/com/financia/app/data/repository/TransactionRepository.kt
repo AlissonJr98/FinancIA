@@ -152,6 +152,10 @@ class TransactionRepository @Inject constructor(
                         ?: if (isRecurring) ExpenseNature.FIXED.name else ExpenseNature.VARIABLE.name
                     val fixedBillId = doc.getString("fixedBillId") ?: ""
                     val loanId = doc.getString("loanId") ?: ""
+                    val isPaid = doc.getBoolean("isPaid") ?: InstallmentSeriesHelper.defaultIsPaidForDate(
+                        dateTimestamp = dateTimestamp,
+                        isLoanOrInstallment = loanId.isNotBlank() || installmentCount > 1
+                    )
                     val authorName = doc.getString("authorName") ?: ""
                     val authorUid = doc.getString("authorUid") ?: ""
                     val createdAt = doc.getLong("createdAt") ?: dateTimestamp
@@ -174,6 +178,7 @@ class TransactionRepository @Inject constructor(
                         expenseNature = expenseNature,
                         fixedBillId = fixedBillId,
                         loanId = loanId,
+                        isPaid = isPaid,
                         authorName = authorName,
                         authorUid = authorUid,
                         createdAt = createdAt
@@ -224,6 +229,7 @@ class TransactionRepository @Inject constructor(
                     dateTimestamp = txDate,
                     installmentCount = totalInstallments,
                     installmentIndex = idx,
+                    isPaid = InstallmentSeriesHelper.defaultIsPaidForDate(txDate, isLoanOrInstallment = true),
                     authorName = author,
                     authorUid = uid,
                     createdAt = batchCreatedAt
@@ -242,6 +248,20 @@ class TransactionRepository @Inject constructor(
 
     suspend fun updateTransaction(transaction: FinancialTransaction, sharedSpaceId: String = ""): Result<Unit> = runCatching {
         updateTransactionsBatch(listOf(transaction), sharedSpaceId).getOrThrow()
+    }
+
+    suspend fun toggleTransactionPaidStatus(
+        transactionId: String,
+        isPaid: Boolean,
+        sharedSpaceId: String = ""
+    ): Result<Unit> = runCatching {
+        val uid = auth.currentUser?.uid ?: error("Usuário não autenticado.")
+        require(transactionId.isNotBlank()) { "ID da transação inválido." }
+        rootDoc(uid, sharedSpaceId)
+            .collection("transactions")
+            .document(transactionId)
+            .update("isPaid", isPaid)
+            .await()
     }
 
     suspend fun updateTransactionsBatch(
@@ -624,6 +644,7 @@ class TransactionRepository @Inject constructor(
                     val paidInstallments = (doc.getLong("paidInstallments") ?: 0L).toInt()
                     val dueDay = (doc.getLong("dueDay") ?: 15L).toInt()
                     val interestRateMonthly = doc.getDouble("interestRateMonthly") ?: 0.0
+                    val accountName = doc.getString("accountName") ?: ""
                     val notes = doc.getString("notes") ?: ""
                     val lastPaidMonthKey = doc.getString("lastPaidMonthKey") ?: ""
                     val authorName = doc.getString("authorName") ?: ""
@@ -637,6 +658,7 @@ class TransactionRepository @Inject constructor(
                         paidInstallments = paidInstallments,
                         dueDay = dueDay,
                         interestRateMonthly = interestRateMonthly,
+                        accountName = accountName,
                         notes = notes,
                         lastPaidMonthKey = lastPaidMonthKey,
                         authorName = authorName,
@@ -665,6 +687,7 @@ class TransactionRepository @Inject constructor(
                 "paidInstallments" to loan.paidInstallments.coerceIn(0, 480),
                 "dueDay" to loan.dueDay.coerceIn(1, 31),
                 "interestRateMonthly" to loan.interestRateMonthly.coerceAtLeast(0.0),
+                "accountName" to loan.accountName.take(80),
                 "notes" to loan.notes.take(500),
                 "lastPaidMonthKey" to loan.lastPaidMonthKey.take(20)
             )
@@ -750,15 +773,18 @@ class TransactionRepository @Inject constructor(
         desiredSchedule.forEach { scheduledTx ->
             val existingForIdx = existingByIndex[scheduledTx.installmentIndex]
             if (existingForIdx != null) {
-                val preservedAccount = existingForIdx.getString("accountName")
-                    ?.takeIf { it.isNotBlank() } ?: scheduledTx.accountName
+                val resolvedAccount = if (loan.accountName.isNotBlank()) {
+                    loan.accountName.take(80)
+                } else {
+                    existingForIdx.getString("accountName")?.takeIf { it.isNotBlank() } ?: scheduledTx.accountName
+                }
                 val updates = mapOf<String, Any>(
                     "title" to scheduledTx.title,
                     "amount" to scheduledTx.amount,
                     "category" to scheduledTx.category,
                     "dateTimestamp" to scheduledTx.dateTimestamp,
                     "installmentCount" to scheduledTx.installmentCount,
-                    "accountName" to preservedAccount,
+                    "accountName" to resolvedAccount,
                     "notes" to scheduledTx.notes,
                     "expenseNature" to ExpenseNature.DEBT.name
                 )
@@ -824,10 +850,12 @@ class TransactionRepository @Inject constructor(
         val loanRef = root.collection("loans").document(loan.id)
         val txCol = root.collection("transactions")
         val category = InstallmentSeriesHelper.categoryForLoan(loan)
-        val defaultAccount = if (sharedSpaceId.isNotBlank()) {
-            BankAccountOption.CONTA_CASAL.label
-        } else {
-            InstallmentSeriesHelper.LOAN_DEFAULT_ACCOUNT
+        val defaultAccount = loan.accountName.ifBlank {
+            if (sharedSpaceId.isNotBlank()) {
+                BankAccountOption.CONTA_CASAL.label
+            } else {
+                InstallmentSeriesHelper.LOAN_DEFAULT_ACCOUNT
+            }
         }
 
         val loanUpdates = mapOf<String, Any>(
@@ -849,6 +877,7 @@ class TransactionRepository @Inject constructor(
                     mapOf(
                         "title" to InstallmentSeriesHelper.buildInstallmentTitle(loan.title, newPaidCount, loan.totalInstallments),
                         "amount" to customPaidAmount,
+                        "isPaid" to true,
                         "notes" to "${loan.loanType} • Parcela paga ✅ • Restam $remainingAfter parcelas"
                     )
                 )
@@ -869,6 +898,7 @@ class TransactionRepository @Inject constructor(
                     installmentIndex = newPaidCount,
                     expenseNature = ExpenseNature.DEBT.name,
                     loanId = loan.id,
+                    isPaid = true,
                     authorName = currentAuthorName(),
                     authorUid = uid
                 )

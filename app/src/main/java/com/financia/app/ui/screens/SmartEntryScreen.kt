@@ -82,6 +82,7 @@ import com.financia.app.core.util.CurrencyInputFormatter
 import com.financia.app.core.util.FrequentExpenseTemplate
 import com.financia.app.core.util.InstallmentAmountMode
 import com.financia.app.core.util.InstallmentPlanCalculator
+import com.financia.app.core.util.InstallmentSeriesHelper
 import com.financia.app.core.util.SmartEntryParser
 import com.financia.app.data.model.AiExtractedTransaction
 import com.financia.app.data.model.BankAccountOption
@@ -857,6 +858,59 @@ fun SmartEntryScreen(
                         leadingIcon = Icons.Default.CalendarViewMonth,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                     )
+                }
+
+                // Sugestão inteligente de próxima fatura quando a compra passa do dia de fechamento do cartão
+                val matchedCreditCard = remember(isIncome, selectedPayment, selectedAccount, creditCards) {
+                    if (!isIncome && selectedPayment.equals("Cartão de Crédito", ignoreCase = true)) {
+                        creditCards.firstOrNull { it.name.equals(selectedAccount, ignoreCase = true) }
+                    } else null
+                }
+                if (matchedCreditCard != null &&
+                    InstallmentSeriesHelper.shouldSuggestNextInvoiceMonth(selectedTimestamp, matchedCreditCard.closingDay)
+                ) {
+                    val nextInvoiceTs = InstallmentSeriesHelper.nextInvoiceMonthTimestamp(selectedTimestamp)
+                    val nextMonthLabel = InstallmentSeriesHelper.shortMonthYearLabel(nextInvoiceTs)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = AiPurple.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, AiPurple.copy(alpha = 0.4f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "💳 Fatura de ${matchedCreditCard.name} fecha dia ${matchedCreditCard.closingDay}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AiPurple
+                                )
+                                Text(
+                                    text = "Como a data já passou do fechamento, esta compra entra em $nextMonthLabel.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            AssistChip(
+                                onClick = { selectedTimestamp = nextInvoiceTs },
+                                label = {
+                                    Text(
+                                        text = "Ir p/ $nextMonthLabel",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            )
+                        }
+                    }
                 }
 
                 // Seletor de Modo de Valor para Parcelamentos (Valor Total vs. Valor da Parcela + Parcela Atual)

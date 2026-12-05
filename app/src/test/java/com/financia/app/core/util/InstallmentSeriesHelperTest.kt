@@ -2,11 +2,14 @@ package com.financia.app.core.util
 
 import com.financia.app.data.model.ExpenseNature
 import com.financia.app.data.model.FinancialTransaction
+import com.financia.app.data.model.FixedBillTemplate
 import com.financia.app.data.model.LoanContract
 import com.financia.app.data.model.LoanType
 import com.financia.app.data.model.TransactionCategory
 import com.financia.app.data.model.TransactionType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
@@ -180,5 +183,78 @@ class InstallmentSeriesHelperTest {
         val series = InstallmentSeriesHelper.findSeriesTransactions(single, listOf(single))
         assertEquals(1, series.size)
         assertEquals(listOf("tx_single"), InstallmentSeriesHelper.findThisAndFollowing(single, listOf(single)).map { it.id })
+    }
+
+    @Test
+    fun `payoffMonthLabel computes exact end month and year for active and paid loans`() {
+        assertEquals("Quitado ✅", InstallmentSeriesHelper.payoffMonthLabel(0, Calendar.DECEMBER, 2026))
+        // 1 parcela restante em Dez/2026 -> acaba em Dez/2026
+        assertEquals("Acaba em Dez/2026", InstallmentSeriesHelper.payoffMonthLabel(1, Calendar.DECEMBER, 2026))
+        // 12 parcelas restantes a partir de Jan/2027 -> acaba em Dez/2027
+        assertEquals("Acaba em Dez/2027", InstallmentSeriesHelper.payoffMonthLabel(12, Calendar.JANUARY, 2027))
+        // 24 parcelas restantes a partir de Jan/2027 -> acaba em Dez/2028
+        assertEquals("Acaba em Dez/2028", InstallmentSeriesHelper.payoffMonthLabel(24, Calendar.JANUARY, 2027))
+    }
+
+    @Test
+    fun `defaultIsPaidForDate marks future installments pending and today expenses paid`() {
+        val now = InstallmentSeriesHelper.buildTimestampForMonth(2026, Calendar.DECEMBER, 5, hourOfDay = 13)
+        val futureInstallment = InstallmentSeriesHelper.buildTimestampForMonth(2027, Calendar.JANUARY, 5)
+        val todayExpense = InstallmentSeriesHelper.buildTimestampForMonth(2026, Calendar.DECEMBER, 5, hourOfDay = 15)
+
+        assertFalse(InstallmentSeriesHelper.defaultIsPaidForDate(futureInstallment, isLoanOrInstallment = true, nowMillis = now))
+        assertTrue(InstallmentSeriesHelper.defaultIsPaidForDate(todayExpense, isLoanOrInstallment = true, nowMillis = now))
+        assertTrue(InstallmentSeriesHelper.defaultIsPaidForDate(futureInstallment, isLoanOrInstallment = false, nowMillis = now))
+    }
+
+    @Test
+    fun `shouldSuggestNextInvoiceMonth triggers on or after card closing day`() {
+        val beforeClosing = InstallmentSeriesHelper.buildTimestampForMonth(2026, Calendar.DECEMBER, 20)
+        val onClosing = InstallmentSeriesHelper.buildTimestampForMonth(2026, Calendar.DECEMBER, 25)
+        val afterClosing = InstallmentSeriesHelper.buildTimestampForMonth(2026, Calendar.DECEMBER, 28)
+
+        assertFalse(InstallmentSeriesHelper.shouldSuggestNextInvoiceMonth(beforeClosing, cardClosingDay = 25))
+        assertTrue(InstallmentSeriesHelper.shouldSuggestNextInvoiceMonth(onClosing, cardClosingDay = 25))
+        assertTrue(InstallmentSeriesHelper.shouldSuggestNextInvoiceMonth(afterClosing, cardClosingDay = 25))
+
+        val nextTs = InstallmentSeriesHelper.nextInvoiceMonthTimestamp(afterClosing)
+        assertEquals(2027 * 12 + Calendar.JANUARY, InstallmentSeriesHelper.monthOrder(nextTs))
+        assertEquals(1, InstallmentSeriesHelper.dayOfMonth(nextTs))
+    }
+
+    @Test
+    fun `fixed bill percentChangeVsPreviousMonth calculates percentage across year boundary`() {
+        val bill = FixedBillTemplate(
+            id = "agua",
+            name = "Água",
+            monthlyValues = mapOf(
+                "2026-12" to 100.0,
+                "2027-01" to 120.0,
+                "2027-02" to 90.0
+            )
+        )
+
+        assertEquals("2026-12", bill.previousMonthKey("2027-01"))
+        assertEquals(20.0, bill.percentChangeVsPreviousMonth("2027-01") ?: 0.0, 0.01)
+        assertEquals(-25.0, bill.percentChangeVsPreviousMonth("2027-02") ?: 0.0, 0.01)
+        assertNull(bill.percentChangeVsPreviousMonth("2026-12"))
+    }
+
+    @Test
+    fun `buildMonthlyWhatsAppSummary formats both paid and pending balances`() {
+        val summary = InstallmentSeriesHelper.buildMonthlyWhatsAppSummary(
+            monthLabel = "Dezembro 2026",
+            isCoupleMode = true,
+            totalIncome = 5000.0,
+            paidExpense = 1200.0,
+            pendingExpense = 800.0,
+            categoryBreakdown = listOf("Moradia" to 1200.0, "Compras" to 800.0)
+        )
+        assertTrue(summary.contains("Conta Conjunta"))
+        assertTrue(summary.contains("Já pago"))
+        assertTrue(summary.contains("A pagar"))
+        assertTrue(summary.contains("Saldo Atual"))
+        assertTrue(summary.contains("Saldo Previsto"))
+        assertTrue(summary.contains("Moradia"))
     }
 }

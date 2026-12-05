@@ -5,8 +5,11 @@ import com.financia.app.data.model.FinancialTransaction
 import com.financia.app.data.model.LoanContract
 import com.financia.app.data.model.TransactionCategory
 import com.financia.app.data.model.TransactionType
+import java.text.DateFormatSymbols
 import java.text.Normalizer
+import java.text.NumberFormat
 import java.util.Calendar
+import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
 
@@ -243,6 +246,8 @@ object InstallmentSeriesHelper {
             set(Calendar.DAY_OF_MONTH, 1)
         }
 
+        val resolvedAccount = loan.accountName.ifBlank { accountName }.ifBlank { LOAN_DEFAULT_ACCOUNT }
+
         for (idx in startIdx..total) {
             val targetYear = anchorCal.get(Calendar.YEAR)
             val targetMonth = anchorCal.get(Calendar.MONTH)
@@ -258,7 +263,7 @@ object InstallmentSeriesHelper {
                     category = category,
                     dateTimestamp = txDate,
                     paymentMethod = "Boleto / Débito",
-                    accountName = accountName.ifBlank { LOAN_DEFAULT_ACCOUNT },
+                    accountName = resolvedAccount,
                     notes = "${loan.loanType} • Vence dia ${loan.dueDay}",
                     createdByAi = false,
                     isRecurring = false,
@@ -266,6 +271,7 @@ object InstallmentSeriesHelper {
                     installmentIndex = idx,
                     expenseNature = ExpenseNature.DEBT.name,
                     loanId = loan.id,
+                    isPaid = false,
                     authorName = authorName,
                     authorUid = authorUid,
                     createdAt = createdAt
@@ -274,5 +280,125 @@ object InstallmentSeriesHelper {
             anchorCal.add(Calendar.MONTH, 1)
         }
         return result
+    }
+
+    /**
+     * Retorna o texto amigável do mês/ano em que o contrato termina (ex.: "Acaba em Out/2028").
+     */
+    fun payoffMonthLabel(
+        remainingInstallments: Int,
+        referenceMonth: Int,
+        referenceYear: Int,
+        locale: Locale = Locale("pt", "BR")
+    ): String {
+        if (remainingInstallments <= 0) return "Quitado ✅"
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, referenceYear)
+            set(Calendar.MONTH, referenceMonth)
+            set(Calendar.DAY_OF_MONTH, 1)
+            add(Calendar.MONTH, (remainingInstallments - 1).coerceAtLeast(0))
+        }
+        val shortMonths = DateFormatSymbols(locale).shortMonths
+        val monthShort = shortMonths.getOrElse(cal.get(Calendar.MONTH)) { "" }
+            .replace(".", "")
+            .take(3)
+            .replaceFirstChar { it.titlecase(locale) }
+        return "Acaba em $monthShort/${cal.get(Calendar.YEAR)}"
+    }
+
+    /**
+     * Define o status padrão de pagamento de um lançamento legado (sem campo `isPaid` salvo)
+     * ou recém-criado: parcelas futuras nascem como Pendente (false); gastos do dia/passados como Pago (true).
+     */
+    fun defaultIsPaidForDate(
+        dateTimestamp: Long,
+        isLoanOrInstallment: Boolean,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (!isLoanOrInstallment) return true
+        val endOfToday = Calendar.getInstance().apply {
+            timeInMillis = nowMillis
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        }.timeInMillis
+        return dateTimestamp <= endOfToday
+    }
+
+    /**
+     * Indica se uma compra no Cartão de Crédito foi feita no dia do fechamento ou depois dele,
+     * sugerindo lançar a 1ª parcela na fatura do mês seguinte.
+     */
+    fun shouldSuggestNextInvoiceMonth(
+        purchaseTimestamp: Long,
+        cardClosingDay: Int
+    ): Boolean {
+        val safeClosing = cardClosingDay.coerceIn(1, 31)
+        return dayOfMonth(purchaseTimestamp) >= safeClosing
+    }
+
+    fun nextInvoiceMonthTimestamp(purchaseTimestamp: Long): Long {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = purchaseTimestamp
+            set(Calendar.DAY_OF_MONTH, 1)
+            add(Calendar.MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 12)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        return cal.timeInMillis
+    }
+
+    fun shortMonthYearLabel(timestamp: Long, locale: Locale = Locale("pt", "BR")): String {
+        val cal = Calendar.getInstance().apply { timeInMillis = timestamp }
+        val shortMonths = DateFormatSymbols(locale).shortMonths
+        val m = shortMonths.getOrElse(cal.get(Calendar.MONTH)) { "" }
+            .replace(".", "")
+            .take(3)
+            .replaceFirstChar { it.titlecase(locale) }
+        return "$m/${cal.get(Calendar.YEAR)}"
+    }
+
+    fun buildMonthlyWhatsAppSummary(
+        monthLabel: String,
+        isCoupleMode: Boolean,
+        totalIncome: Double,
+        paidExpense: Double,
+        pendingExpense: Double,
+        categoryBreakdown: List<Pair<String, Double>>,
+        locale: Locale = Locale("pt", "BR")
+    ): String {
+        val brl = NumberFormat.getCurrencyInstance(locale)
+        val totalExpense = paidExpense + pendingExpense
+        val currentBalance = totalIncome - paidExpense
+        val projectedBalance = totalIncome - totalExpense
+        val scopeHeader = if (isCoupleMode) "💑 *Resumo Conta Conjunta — $monthLabel*" else "📊 *Resumo Financeiro — $monthLabel*"
+
+        return buildString {
+            appendLine(scopeHeader)
+            appendLine()
+            appendLine("💚 Receitas: *${brl.format(totalIncome)}*")
+            appendLine("🔴 Despesas Totais: *${brl.format(totalExpense)}*")
+            if (pendingExpense > 0.0) {
+                appendLine("   • Já pago: ${brl.format(paidExpense)}")
+                appendLine("   • A pagar: ${brl.format(pendingExpense)}")
+                appendLine("💼 Saldo Atual (já pago): *${brl.format(currentBalance)}*")
+                appendLine("📅 Saldo Previsto (fim do mês): *${brl.format(projectedBalance)}*")
+            } else {
+                appendLine("💼 Saldo do Mês: *${brl.format(projectedBalance)}*")
+            }
+            if (categoryBreakdown.isNotEmpty()) {
+                appendLine()
+                appendLine("🏷️ *Principais Categorias:*")
+                categoryBreakdown.take(5).forEach { (cat, sum) ->
+                    val pct = if (totalExpense > 0) ((sum / totalExpense) * 100).toInt() else 0
+                    appendLine("• $cat: ${brl.format(sum)} ($pct%)")
+                }
+            }
+            appendLine()
+            append("_Gerado automaticamente pelo FinancIA_")
+        }
     }
 }
