@@ -75,6 +75,19 @@ class AppPreferences @Inject constructor(
             .apply()
     }
 
+    fun isLoanScheduleSynced(spaceKey: String, loanId: String): Boolean {
+        val key = "$spaceKey:$loanId"
+        return prefs.getStringSet(KEY_SYNCED_LOAN_SCHEDULES, emptySet())?.contains(key) == true
+    }
+
+    fun markLoanScheduleSynced(spaceKey: String, loanId: String) {
+        val key = "$spaceKey:$loanId"
+        val updated = prefs.getStringSet(KEY_SYNCED_LOAN_SCHEDULES, emptySet())?.toMutableSet() ?: mutableSetOf()
+        if (updated.add(key)) {
+            prefs.edit().putStringSet(KEY_SYNCED_LOAN_SCHEDULES, updated).apply()
+        }
+    }
+
     companion object {
         private const val PREFS_NAME = "financia_ui_prefs"
         private const val KEY_VIEWING_SHARED_SPACE = "is_viewing_shared_couple_space"
@@ -90,6 +103,7 @@ class AppPreferences @Inject constructor(
         private const val KEY_SHOW_WISHLIST = "dash_show_wishlist"
         private const val KEY_SHOW_RULE_503020 = "dash_show_rule_503020"
         private const val KEY_SHOW_SIX_MONTHS_CHART = "dash_show_six_months_chart"
+        private const val KEY_SYNCED_LOAN_SCHEDULES = "synced_loan_schedule_ids"
 
         fun isPrivacyModeEnabled(context: Context): Boolean {
             return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

@@ -83,6 +83,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -189,7 +190,8 @@ fun DashboardScreen(
     onDeleteCreditCard: (String) -> Unit = {},
     onPayCreditCardInvoice: (CreditCardItem, Double) -> Unit = { _, _ -> },
     onDepositSavingsGoal: (SavingsGoal, Double) -> Unit = { _, _ -> },
-    onEditTransaction: (FinancialTransaction) -> Unit,
+    seriesCountProvider: (FinancialTransaction) -> Int = { 1 },
+    onEditTransaction: (FinancialTransaction, FinancialTransaction, Boolean) -> Unit,
     onDuplicateTransaction: (FinancialTransaction) -> Unit,
     onDeleteTransaction: (String) -> Unit,
     onMoveTransactionToOtherSpace: (FinancialTransaction) -> Unit = {},
@@ -1410,9 +1412,11 @@ fun DashboardScreen(
         )
     }
 
-    // Modal de Edição de Transação (com DatePicker e Seletor de Conta/Banco)
+    // Modal de Edição de Transação (com DatePicker, Seletor de Conta/Banco e Propagação em Série)
     if (editingTransaction != null) {
         val txToEdit = editingTransaction!!
+        val seriesCount = remember(txToEdit) { seriesCountProvider(txToEdit) }
+        var applyToAllInstallments by remember(txToEdit) { mutableStateOf(true) }
         var editTitle by remember(txToEdit) { mutableStateOf(txToEdit.title) }
         var editAmountDigits by remember(txToEdit) {
             mutableStateOf(CurrencyInputFormatter.digitsFromDouble(txToEdit.amount))
@@ -1431,6 +1435,44 @@ fun DashboardScreen(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    if (seriesCount > 1) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Editar todas as $seriesCount parcelas",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = if (applyToAllInstallments) {
+                                            "Atualiza valor, nome e dados em todos os meses da série"
+                                        } else {
+                                            "Altera somente este mês"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Switch(
+                                    checked = applyToAllInstallments,
+                                    onCheckedChange = { applyToAllInstallments = it }
+                                )
+                            }
+                        }
+                    }
                     FinancIATextField(
                         value = editTitle,
                         onValueChange = { editTitle = it },
@@ -1573,6 +1615,7 @@ fun DashboardScreen(
                     val newAmt = if (parsedAmt > 0.0) parsedAmt else txToEdit.amount
                     if (editTitle.isNotBlank() && newAmt > 0) {
                         onEditTransaction(
+                            txToEdit,
                             txToEdit.copy(
                                 title = editTitle.trim(),
                                 amount = newAmt,
@@ -1581,7 +1624,8 @@ fun DashboardScreen(
                                 accountName = editAccount.trim(),
                                 dateTimestamp = editDateTimestamp,
                                 notes = editNotes.trim()
-                            )
+                            ),
+                            seriesCount > 1 && applyToAllInstallments
                         )
                         editingTransaction = null
                     }
@@ -2988,23 +3032,31 @@ fun DashboardScreen(
                             Text(
                                 text = "Distribuição e Tetos por Categoria",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                             TextButton(onClick = { showCategoryBudgetDialog = true }) {
-                                Text("Limite Categoria", style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    text = "Limite Categoria",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Box(
-                                modifier = Modifier.size(120.dp),
+                                modifier = Modifier.size(112.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Canvas(modifier = Modifier.size(104.dp)) {
+                                Canvas(modifier = Modifier.size(96.dp)) {
                                     var startAngle = -90f
                                     categoryBreakdown.forEach { (catName, sum) ->
                                         val sweep = ((sum / totalExpense) * 360f).toFloat()
@@ -3014,7 +3066,7 @@ fun DashboardScreen(
                                             startAngle = startAngle,
                                             sweepAngle = sweep,
                                             useCenter = false,
-                                            style = Stroke(width = 20.dp.toPx(), cap = StrokeCap.Butt)
+                                            style = Stroke(width = 18.dp.toPx(), cap = StrokeCap.Butt)
                                         )
                                         startAngle += sweep
                                     }
@@ -3035,43 +3087,51 @@ fun DashboardScreen(
 
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 categoryBreakdown.take(5).forEach { (category, sum) ->
                                     val pct = ((sum / totalExpense) * 100).toInt()
                                     val catColor = Color(TransactionCategory.fromLabelOrName(category).colorHex)
                                     val catLimit = categoryBudgets[category] ?: 0.0
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
+                                            verticalAlignment = Alignment.Top
                                         ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(10.dp)
-                                                        .clip(CircleShape)
-                                                        .background(catColor)
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .padding(top = 4.dp)
+                                                    .size(10.dp)
+                                                    .clip(CircleShape)
+                                                    .background(catColor)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                                            ) {
                                                 Text(
                                                     text = category,
                                                     style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = if (catLimit > 0) {
+                                                        "${formatMoney(sum)} / ${formatMoney(catLimit)} ($pct%)"
+                                                    } else {
+                                                        "${formatMoney(sum)} ($pct%)"
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.Medium,
-                                                    maxLines = 1
+                                                    color = if (catLimit > 0 && sum > catLimit) ExpenseRed
+                                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
-                                            Text(
-                                                text = if (catLimit > 0) {
-                                                    "${formatMoney(sum)} / ${formatMoney(catLimit)}"
-                                                } else {
-                                                    "${formatMoney(sum)} ($pct%)"
-                                                },
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (catLimit > 0 && sum > catLimit) ExpenseRed
-                                                else MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
                                         }
                                         if (catLimit > 0) {
                                             val catRatio = (sum / catLimit).toFloat().coerceIn(0f, 1f)

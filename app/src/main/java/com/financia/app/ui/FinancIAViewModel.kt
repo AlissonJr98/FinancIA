@@ -16,6 +16,7 @@ import com.financia.app.core.util.CreditCardInvoiceCalculator
 import com.financia.app.core.util.CreditCardMonthlySummary
 import com.financia.app.core.util.DashboardVisibilityConfig
 import com.financia.app.core.util.FrequentExpenseTemplate
+import com.financia.app.core.util.InstallmentSeriesHelper
 import com.financia.app.core.util.SpendingAlert
 import com.financia.app.core.util.SpendingAnomalyDetector
 import com.financia.app.core.util.TransactionInsightsHelper
@@ -77,7 +78,7 @@ data class FinancIAUiState(
     val themeMode: AppThemeMode = AppThemeMode.EMERALD_DARK,
     val isViewingSharedCoupleSpace: Boolean = false,
     val dashboardVisibility: DashboardVisibilityConfig = DashboardVisibilityConfig(),
-    val lastDeletedTransaction: FinancialTransaction? = null,
+    val lastDeletedTransactions: List<FinancialTransaction> = emptyList(),
     val lastDeletedSpaceId: String = "",
     // OTA Update States
     val updateInfo: AppUpdateInfo? = null,
@@ -141,15 +142,20 @@ class FinancIAViewModel @Inject constructor(
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, null to "")
 
-    val allTransactions: StateFlow<List<FinancialTransaction>> = activeSpaceFlow
+    private val rawTransactionsSnapshot: StateFlow<List<FinancialTransaction>?> = activeSpaceFlow
         .flatMapLatest { (uid, spaceId) ->
             if (uid != null) {
                 transactionRepository.observeTransactions(uid, spaceId)
-                    .onStart { emit(emptyList()) }
+                    .map<List<FinancialTransaction>, List<FinancialTransaction>?> { it }
+                    .onStart { emit(null) }
             } else {
-                flowOf(emptyList())
+                flowOf(null)
             }
         }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val allTransactions: StateFlow<List<FinancialTransaction>> = rawTransactionsSnapshot
+        .map { it.orEmpty() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val currentMonthTransactions: StateFlow<List<FinancialTransaction>> = combine(
@@ -223,15 +229,20 @@ class FinancIAViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val loans: StateFlow<List<LoanContract>> = activeSpaceFlow
+    private val rawLoansSnapshot: StateFlow<List<LoanContract>?> = activeSpaceFlow
         .flatMapLatest { (uid, spaceId) ->
             if (uid != null) {
                 transactionRepository.observeLoans(uid, spaceId)
-                    .onStart { emit(emptyList()) }
+                    .map<List<LoanContract>, List<LoanContract>?> { it }
+                    .onStart { emit(null) }
             } else {
-                flowOf(emptyList())
+                flowOf(null)
             }
         }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val loans: StateFlow<List<LoanContract>> = rawLoansSnapshot
+        .map { it.orEmpty() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val savingsGoals: StateFlow<List<SavingsGoal>> = activeSpaceFlow
@@ -402,6 +413,8 @@ class FinancIAViewModel @Inject constructor(
             if (bill.defaultAmount > 0) bill.defaultAmount
             else bill.monthlyValues.values.filter { it > 0 }.average().takeIf { !it.isNaN() } ?: 0.0
         }
+        val syncedLoanIds = allTx.mapNotNull { it.loanId.takeIf { id -> id.isNotBlank() } }.toSet()
+        val unsyncedLoans = loanList.filter { it.id !in syncedLoanIds }
 
         for (ahead in 1..3) {
             val targetCal = Calendar.getInstance().apply {
@@ -415,18 +428,23 @@ class FinancIAViewModel @Inject constructor(
             val rawM = monthNames.getOrElse(m) { "" }
             val label = "${rawM.replaceFirstChar { it.titlecase(Locale("pt", "BR")) }}/$y"
 
-            val activeLoansSum = loanList
-                .filter { it.remainingInstallments >= ahead }
-                .sumOf { it.installmentAmount }
-
-            val finishingLoans = loanList.count { it.remainingInstallments == ahead }
-
             val futureTxInMonth = allTx.filter { tx ->
                 cal.timeInMillis = tx.dateTimestamp
                 !tx.isIncome && cal.get(Calendar.MONTH) == m && cal.get(Calendar.YEAR) == y
             }
-            val cardInstallmentsSum = futureTxInMonth.sumOf { it.amount }
-            val finishingCardTx = futureTxInMonth.count { it.installmentCount > 1 && it.installmentIndex == it.installmentCount }
+            val loanTxInMonth = futureTxInMonth.filter { it.loanId.isNotBlank() }
+            val nonLoanTxInMonth = futureTxInMonth.filter { it.loanId.isBlank() }
+
+            val activeLoansSum = loanTxInMonth.sumOf { it.amount } +
+                unsyncedLoans
+                    .filter { it.remainingInstallments >= ahead }
+                    .sumOf { it.installmentAmount }
+
+            val finishingLoans = loanTxInMonth.count { it.installmentIndex == it.installmentCount } +
+                unsyncedLoans.count { it.remainingInstallments == ahead }
+
+            val cardInstallmentsSum = nonLoanTxInMonth.sumOf { it.amount }
+            val finishingCardTx = nonLoanTxInMonth.count { it.installmentCount > 1 && it.installmentIndex == it.installmentCount }
 
             projections.add(
                 FutureMonthProjection(
@@ -514,6 +532,50 @@ class FinancIAViewModel @Inject constructor(
                 }
             }
         }
+        // Migração automática única: garante que empréstimos/renegociações já cadastrados
+        // tenham suas parcelas restantes projetadas nos lançamentos do Início mês a mês.
+        viewModelScope.launch {
+            combine(
+                activeSpaceFlow,
+                rawLoansSnapshot,
+                rawTransactionsSnapshot
+            ) { spaceInfo, loanList, txList ->
+                Triple(spaceInfo, loanList, txList)
+            }.collect { (spaceInfo, loanList, txList) ->
+                val (uid, spaceId) = spaceInfo
+                if (uid == null || loanList == null || txList == null) return@collect
+                val spaceKey = if (spaceId.isNotBlank()) "COUPLE:$spaceId" else "PERSONAL"
+                val nowCal = Calendar.getInstance()
+                val startMonth = nowCal.get(Calendar.MONTH)
+                val startYear = nowCal.get(Calendar.YEAR)
+
+                loanList.forEach { loan ->
+                    if (loan.id.isNotBlank() &&
+                        loan.remainingInstallments > 0 &&
+                        loan.installmentAmount > 0.0 &&
+                        txList.none { it.loanId == loan.id } &&
+                        !appPreferences.isLoanScheduleSynced(spaceKey, loan.id)
+                    ) {
+                        appPreferences.markLoanScheduleSynced(spaceKey, loan.id)
+                        transactionRepository.syncLoanScheduledTransactions(
+                            loan = loan,
+                            startMonth = startMonth,
+                            startYear = startYear,
+                            sharedSpaceId = spaceId
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun currentActiveSpaceKey(): String {
+        val spaceId = currentActiveSpaceId()
+        return if (spaceId.isNotBlank()) "COUPLE:$spaceId" else "PERSONAL"
+    }
+
+    fun getSeriesCountFor(tx: FinancialTransaction): Int {
+        return InstallmentSeriesHelper.findSeriesTransactions(tx, allTransactions.value).size
     }
 
     private fun currentActiveSpaceId(): String {
@@ -545,7 +607,7 @@ class FinancIAViewModel @Inject constructor(
                 searchQuery = "",
                 pendingAiDraft = null,
                 aiStatusMessage = null,
-                lastDeletedTransaction = null,
+                lastDeletedTransactions = emptyList(),
                 lastDeletedSpaceId = ""
             )
         }
@@ -572,7 +634,7 @@ class FinancIAViewModel @Inject constructor(
                     searchQuery = "",
                     pendingAiDraft = null,
                     aiStatusMessage = null,
-                    lastDeletedTransaction = null,
+                    lastDeletedTransactions = emptyList(),
                     lastDeletedSpaceId = ""
                 )
             }
@@ -590,7 +652,7 @@ class FinancIAViewModel @Inject constructor(
                     searchQuery = "",
                     pendingAiDraft = null,
                     aiStatusMessage = null,
-                    lastDeletedTransaction = null,
+                    lastDeletedTransactions = emptyList(),
                     lastDeletedSpaceId = ""
                 )
             }
@@ -820,7 +882,7 @@ class FinancIAViewModel @Inject constructor(
                 searchQuery = "",
                 pendingAiDraft = null,
                 aiStatusMessage = null,
-                lastDeletedTransaction = null,
+                lastDeletedTransactions = emptyList(),
                 lastDeletedSpaceId = ""
             )
         }
@@ -1025,49 +1087,94 @@ class FinancIAViewModel @Inject constructor(
     }
 
     fun updateExistingTransaction(
-        transaction: FinancialTransaction,
-        onResult: (Result<Unit>) -> Unit = {}
+        original: FinancialTransaction,
+        edited: FinancialTransaction,
+        applyToAllInstallments: Boolean = true,
+        onResult: (Result<Int>) -> Unit = {}
     ) {
         viewModelScope.launch {
             val spaceId = currentActiveSpaceId()
-            val sanitized = transaction.copy(
-                accountName = AccountScopeResolver.sanitizeAccountForMode(transaction.accountName, spaceId.isNotBlank())
+            val sanitizedEdited = edited.copy(
+                accountName = AccountScopeResolver.sanitizeAccountForMode(edited.accountName, spaceId.isNotBlank())
             )
-            val result = transactionRepository.updateTransaction(sanitized, spaceId)
+            val series = if (applyToAllInstallments) {
+                InstallmentSeriesHelper.findSeriesTransactions(original, allTransactions.value)
+            } else {
+                listOf(original)
+            }
+            val updatedList = InstallmentSeriesHelper.buildUpdatedSeriesTransactions(
+                original = original,
+                edited = sanitizedEdited,
+                series = series
+            )
+            val result = transactionRepository.updateTransactionsBatch(updatedList, spaceId)
+            if (result.isSuccess && applyToAllInstallments && original.loanId.isNotBlank()) {
+                val cleanTitle = InstallmentSeriesHelper.stripInstallmentSuffix(sanitizedEdited.title)
+                    .ifBlank { sanitizedEdited.title.trim() }
+                val oldDay = InstallmentSeriesHelper.dayOfMonth(original.dateTimestamp)
+                val newDay = InstallmentSeriesHelper.dayOfMonth(sanitizedEdited.dateTimestamp)
+                transactionRepository.updateLoanBasicFields(
+                    loanId = original.loanId,
+                    title = cleanTitle,
+                    installmentAmount = sanitizedEdited.amount,
+                    dueDay = if (oldDay != newDay) newDay else null,
+                    sharedSpaceId = spaceId
+                )
+            }
             onResult(result)
         }
     }
 
     fun deleteTransaction(id: String) {
-        val toDelete = allTransactions.value.firstOrNull { it.id == id }
+        val toDelete = allTransactions.value.firstOrNull { it.id == id } ?: return
         val spaceId = currentActiveSpaceId()
+        val spaceKey = currentActiveSpaceKey()
+        val state = _uiState.value
+
         viewModelScope.launch {
-            transactionRepository.deleteTransaction(id, spaceId)
-            if (toDelete != null) {
-                _uiState.update {
-                    it.copy(
-                        lastDeletedTransaction = toDelete,
-                        lastDeletedSpaceId = spaceId
+            if (toDelete.isRecurring) {
+                val startOrder = InstallmentSeriesHelper.monthOrder(toDelete.dateTimestamp)
+                val selectedOrder = state.selectedYear * 12 + state.selectedMonth
+                if (selectedOrder > startOrder) {
+                    val endTs = TransactionInsightsHelper.endOfPreviousMonthTimestamp(
+                        selectedMonth = state.selectedMonth,
+                        selectedYear = state.selectedYear
                     )
+                    transactionRepository.stopRecurringTransaction(
+                        transaction = toDelete,
+                        endTimestamp = endTs,
+                        sharedSpaceId = spaceId
+                    )
+                    return@launch
                 }
+            }
+
+            val toDeleteList = InstallmentSeriesHelper.findThisAndFollowing(toDelete, allTransactions.value)
+            if (toDelete.loanId.isNotBlank()) {
+                appPreferences.markLoanScheduleSynced(spaceKey, toDelete.loanId)
+            }
+            transactionRepository.deleteTransactionsBatch(toDeleteList.map { it.id }, spaceId)
+            _uiState.update {
+                it.copy(
+                    lastDeletedTransactions = toDeleteList,
+                    lastDeletedSpaceId = spaceId
+                )
             }
         }
     }
 
     fun undoDeleteTransaction() {
-        val lastDeleted = _uiState.value.lastDeletedTransaction ?: return
+        val lastDeleted = _uiState.value.lastDeletedTransactions
+        if (lastDeleted.isEmpty()) return
         val originSpaceId = _uiState.value.lastDeletedSpaceId
         viewModelScope.launch {
-            transactionRepository.addTransaction(
-                lastDeleted.copy(id = "", installmentCount = 1),
-                originSpaceId
-            )
-            _uiState.update { it.copy(lastDeletedTransaction = null, lastDeletedSpaceId = "") }
+            transactionRepository.restoreTransactionsBatch(lastDeleted, originSpaceId)
+            _uiState.update { it.copy(lastDeletedTransactions = emptyList(), lastDeletedSpaceId = "") }
         }
     }
 
     fun clearLastDeletedTransaction() {
-        _uiState.update { it.copy(lastDeletedTransaction = null, lastDeletedSpaceId = "") }
+        _uiState.update { it.copy(lastDeletedTransactions = emptyList(), lastDeletedSpaceId = "") }
     }
 
     fun duplicateTransaction(tx: FinancialTransaction) {
@@ -1135,7 +1242,17 @@ class FinancIAViewModel @Inject constructor(
 
     fun saveLoanContract(loan: LoanContract) {
         viewModelScope.launch {
-            transactionRepository.saveLoanContract(loan, currentActiveSpaceId())
+            val spaceId = currentActiveSpaceId()
+            val spaceKey = currentActiveSpaceKey()
+            val state = _uiState.value
+            transactionRepository.saveLoanContract(
+                loan = loan,
+                startMonth = state.selectedMonth,
+                startYear = state.selectedYear,
+                sharedSpaceId = spaceId
+            ).onSuccess { savedLoanId ->
+                appPreferences.markLoanScheduleSynced(spaceKey, savedLoanId)
+            }
         }
     }
 

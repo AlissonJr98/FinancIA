@@ -1,6 +1,7 @@
 package com.financia.app.data.repository
 
 import com.financia.app.core.util.AccountScopeResolver
+import com.financia.app.core.util.InstallmentSeriesHelper
 import com.financia.app.data.model.BankAccountOption
 import com.financia.app.data.model.ChatMessage
 import com.financia.app.data.model.CoupleSplitConfig
@@ -202,64 +203,119 @@ class TransactionRepository @Inject constructor(
             docRef.set(withId.toFirestoreMap()).await()
             docRef.id
         } else {
-            val batch = firestore.batch()
             val perInstallmentAmount = kotlin.math.round((transaction.amount / totalInstallments) * 100.0) / 100.0
             val startIdx = transaction.installmentIndex.coerceIn(1, totalInstallments)
+            val groupId = InstallmentSeriesHelper.newInstallmentGroupId()
+            val batchCreatedAt = System.currentTimeMillis()
             var firstId = ""
             val cal = Calendar.getInstance().apply { timeInMillis = transaction.dateTimestamp }
 
+            val itemsToCreate = mutableListOf<Pair<DocumentReference, Map<String, Any>>>()
             for (idx in startIdx..totalInstallments) {
-                val docRef = colRef.document()
+                val txId = InstallmentSeriesHelper.installmentGroupTxId(groupId, idx)
+                val docRef = colRef.document(txId)
                 if (firstId.isBlank()) firstId = docRef.id
                 val txDate = cal.timeInMillis
-                val instTitle = "${transaction.title} ($idx/$totalInstallments)"
+                val instTitle = InstallmentSeriesHelper.buildInstallmentTitle(transaction.title, idx, totalInstallments)
                 val instTx = transaction.copy(
                     id = docRef.id,
-                    title = instTitle.take(200),
+                    title = instTitle,
                     amount = if (perInstallmentAmount > 0) perInstallmentAmount else transaction.amount,
                     dateTimestamp = txDate,
                     installmentCount = totalInstallments,
                     installmentIndex = idx,
                     authorName = author,
                     authorUid = uid,
-                    createdAt = System.currentTimeMillis()
+                    createdAt = batchCreatedAt
                 )
-                batch.set(docRef, instTx.toFirestoreMap())
+                itemsToCreate.add(docRef to instTx.toFirestoreMap())
                 cal.add(Calendar.MONTH, 1)
             }
-            batch.commit().await()
+            itemsToCreate.chunked(400).forEach { chunk ->
+                val batch = firestore.batch()
+                chunk.forEach { (ref, data) -> batch.set(ref, data) }
+                batch.commit().await()
+            }
             firstId
         }
     }
 
     suspend fun updateTransaction(transaction: FinancialTransaction, sharedSpaceId: String = ""): Result<Unit> = runCatching {
+        updateTransactionsBatch(listOf(transaction), sharedSpaceId).getOrThrow()
+    }
+
+    suspend fun updateTransactionsBatch(
+        transactions: List<FinancialTransaction>,
+        sharedSpaceId: String = ""
+    ): Result<Int> = runCatching {
         val uid = auth.currentUser?.uid ?: error("Usuário não autenticado.")
-        require(transaction.id.isNotBlank()) { "ID da transação inválido." }
-        val updates = mapOf<String, Any>(
-            "title" to transaction.title.take(200),
-            "amount" to transaction.amount,
-            "type" to if (transaction.isIncome) "INCOME" else "EXPENSE",
-            "category" to transaction.category.take(80),
-            "dateTimestamp" to transaction.dateTimestamp,
-            "paymentMethod" to transaction.paymentMethod.take(60),
-            "accountName" to transaction.accountName.ifBlank { BankAccountOption.NUBANK.label }.take(80),
-            "notes" to transaction.notes.take(500),
-            "expenseNature" to transaction.expenseNature
-        )
-        rootDoc(uid, sharedSpaceId)
-            .collection("transactions")
-            .document(transaction.id)
-            .update(updates)
-            .await()
+        val valid = transactions.filter { it.id.isNotBlank() && it.amount > 0.0 && it.title.isNotBlank() }
+        if (valid.isEmpty()) return@runCatching 0
+
+        val col = rootDoc(uid, sharedSpaceId).collection("transactions")
+        valid.chunked(400).forEach { chunk ->
+            val batch = firestore.batch()
+            chunk.forEach { tx ->
+                val updates = mapOf<String, Any>(
+                    "title" to tx.title.take(200),
+                    "amount" to tx.amount,
+                    "type" to if (tx.isIncome) "INCOME" else "EXPENSE",
+                    "category" to tx.category.take(80),
+                    "dateTimestamp" to tx.dateTimestamp,
+                    "paymentMethod" to tx.paymentMethod.take(60),
+                    "accountName" to tx.accountName.ifBlank { BankAccountOption.NUBANK.label }.take(80),
+                    "notes" to tx.notes.take(500),
+                    "expenseNature" to tx.expenseNature
+                )
+                batch.update(col.document(tx.id), updates)
+            }
+            batch.commit().await()
+        }
+        valid.size
     }
 
     suspend fun deleteTransaction(transactionId: String, sharedSpaceId: String = ""): Result<Unit> = runCatching {
+        deleteTransactionsBatch(listOf(transactionId), sharedSpaceId).getOrThrow()
+    }
+
+    suspend fun deleteTransactionsBatch(
+        transactionIds: List<String>,
+        sharedSpaceId: String = ""
+    ): Result<Int> = runCatching {
         val uid = auth.currentUser?.uid ?: error("Usuário não autenticado.")
-        rootDoc(uid, sharedSpaceId)
-            .collection("transactions")
-            .document(transactionId)
-            .delete()
-            .await()
+        val cleanIds = transactionIds.filter { it.isNotBlank() }.distinct()
+        if (cleanIds.isEmpty()) return@runCatching 0
+
+        val col = rootDoc(uid, sharedSpaceId).collection("transactions")
+        cleanIds.chunked(400).forEach { chunk ->
+            val batch = firestore.batch()
+            chunk.forEach { txId -> batch.delete(col.document(txId)) }
+            batch.commit().await()
+        }
+        cleanIds.size
+    }
+
+    suspend fun restoreTransactionsBatch(
+        transactions: List<FinancialTransaction>,
+        sharedSpaceId: String = ""
+    ): Result<Int> = runCatching {
+        val uid = auth.currentUser?.uid ?: error("Usuário não autenticado.")
+        if (transactions.isEmpty()) return@runCatching 0
+        val col = rootDoc(uid, sharedSpaceId).collection("transactions")
+        transactions.chunked(400).forEach { chunk ->
+            val batch = firestore.batch()
+            chunk.forEach { tx ->
+                val docRef = if (tx.id.isNotBlank()) col.document(tx.id) else col.document()
+                val restored = tx.copy(
+                    id = docRef.id,
+                    authorName = tx.authorName.ifBlank { currentAuthorName() },
+                    authorUid = tx.authorUid.ifBlank { uid }
+                )
+                batch.set(docRef, restored.toFirestoreMap())
+            }
+            batch.commit().await()
+        }
+        transactions.size
     }
 
     /**
@@ -592,10 +648,15 @@ class TransactionRepository @Inject constructor(
         awaitClose { subscription.remove() }
     }
 
-    suspend fun saveLoanContract(loan: LoanContract, sharedSpaceId: String = ""): Result<Unit> = runCatching {
+    suspend fun saveLoanContract(
+        loan: LoanContract,
+        startMonth: Int = Calendar.getInstance().get(Calendar.MONTH),
+        startYear: Int = Calendar.getInstance().get(Calendar.YEAR),
+        sharedSpaceId: String = ""
+    ): Result<String> = runCatching {
         val uid = auth.currentUser?.uid ?: error("Usuário não autenticado.")
         val col = rootDoc(uid, sharedSpaceId).collection("loans")
-        if (loan.id.isNotBlank()) {
+        val savedLoan = if (loan.id.isNotBlank()) {
             val updates = mapOf<String, Any>(
                 "title" to loan.title.take(150),
                 "loanType" to loan.loanType.take(80),
@@ -608,11 +669,142 @@ class TransactionRepository @Inject constructor(
                 "lastPaidMonthKey" to loan.lastPaidMonthKey.take(20)
             )
             col.document(loan.id).update(updates).await()
+            loan
         } else {
             val docRef = col.document()
             val withId = loan.copy(id = docRef.id, authorName = loan.authorName.ifBlank { currentAuthorName() })
             docRef.set(withId.toFirestoreMap()).await()
+            withId
         }
+
+        // Sincroniza todas as parcelas mensais restantes na coleção `transactions`
+        // para que apareçam automaticamente no Início mês a mês e contem no saldo.
+        syncLoanScheduledTransactions(
+            loan = savedLoan,
+            startMonth = startMonth,
+            startYear = startYear,
+            sharedSpaceId = sharedSpaceId
+        ).getOrThrow()
+
+        savedLoan.id
+    }
+
+    suspend fun syncLoanScheduledTransactions(
+        loan: LoanContract,
+        startMonth: Int,
+        startYear: Int,
+        sharedSpaceId: String = ""
+    ): Result<Unit> = runCatching {
+        val uid = auth.currentUser?.uid ?: error("Usuário não autenticado.")
+        if (loan.id.isBlank() || loan.installmentAmount <= 0.0) return@runCatching
+
+        val txCol = rootDoc(uid, sharedSpaceId).collection("transactions")
+        val existingSnap = runCatching {
+            txCol.whereEqualTo("loanId", loan.id).get().await()
+        }.getOrNull()
+        val existingDocs = existingSnap?.documents.orEmpty()
+
+        val total = loan.totalInstallments.coerceIn(1, 480)
+        val paid = loan.paidInstallments.coerceIn(0, total)
+        val startIdx = paid + 1
+
+        // Descobre o mês-âncora da primeira parcela restante: se já existirem parcelas programadas,
+        // preserva o calendário original em vez de empurrar todas para frente.
+        val existingByIndex = existingDocs.associateBy { doc ->
+            (doc.getLong("installmentIndex") ?: 0L).toInt()
+        }
+        val anchorDoc = existingByIndex[startIdx]
+            ?: existingDocs
+                .filter { ((it.getLong("installmentIndex") ?: 0L).toInt()) >= startIdx }
+                .minByOrNull { (it.getLong("installmentIndex") ?: Int.MAX_VALUE.toLong()).toInt() }
+
+        val (anchorMonth, anchorYear) = if (anchorDoc != null) {
+            val anchorIdx = (anchorDoc.getLong("installmentIndex") ?: startIdx.toLong()).toInt()
+            val anchorTs = anchorDoc.getLong("dateTimestamp") ?: System.currentTimeMillis()
+            val cal = Calendar.getInstance().apply {
+                timeInMillis = anchorTs
+                add(Calendar.MONTH, startIdx - anchorIdx)
+            }
+            cal.get(Calendar.MONTH) to cal.get(Calendar.YEAR)
+        } else {
+            startMonth to startYear
+        }
+
+        val defaultAccount = if (sharedSpaceId.isNotBlank()) {
+            BankAccountOption.CONTA_CASAL.label
+        } else {
+            InstallmentSeriesHelper.LOAN_DEFAULT_ACCOUNT
+        }
+
+        val desiredSchedule = InstallmentSeriesHelper.buildLoanScheduleTransactions(
+            loan = loan,
+            startMonth = anchorMonth,
+            startYear = anchorYear,
+            authorName = loan.authorName.ifBlank { currentAuthorName() },
+            authorUid = uid,
+            accountName = defaultAccount
+        )
+
+        val operations = mutableListOf<(com.google.firebase.firestore.WriteBatch) -> Unit>()
+
+        desiredSchedule.forEach { scheduledTx ->
+            val existingForIdx = existingByIndex[scheduledTx.installmentIndex]
+            if (existingForIdx != null) {
+                val preservedAccount = existingForIdx.getString("accountName")
+                    ?.takeIf { it.isNotBlank() } ?: scheduledTx.accountName
+                val updates = mapOf<String, Any>(
+                    "title" to scheduledTx.title,
+                    "amount" to scheduledTx.amount,
+                    "category" to scheduledTx.category,
+                    "dateTimestamp" to scheduledTx.dateTimestamp,
+                    "installmentCount" to scheduledTx.installmentCount,
+                    "accountName" to preservedAccount,
+                    "notes" to scheduledTx.notes,
+                    "expenseNature" to ExpenseNature.DEBT.name
+                )
+                operations.add { batch -> batch.update(existingForIdx.reference, updates) }
+            } else {
+                val docRef = txCol.document(scheduledTx.id)
+                operations.add { batch -> batch.set(docRef, scheduledTx.toFirestoreMap()) }
+            }
+        }
+
+        // Remove eventuais parcelas acima do novo total (se o usuário reduziu a quantidade de parcelas)
+        existingDocs.forEach { doc ->
+            val idx = (doc.getLong("installmentIndex") ?: 0L).toInt()
+            if (idx > total) {
+                operations.add { batch -> batch.delete(doc.reference) }
+            }
+        }
+
+        operations.chunked(400).forEach { chunk ->
+            val batch = firestore.batch()
+            chunk.forEach { op -> op(batch) }
+            batch.commit().await()
+        }
+    }
+
+    suspend fun updateLoanBasicFields(
+        loanId: String,
+        title: String,
+        installmentAmount: Double,
+        dueDay: Int? = null,
+        sharedSpaceId: String = ""
+    ): Result<Unit> = runCatching {
+        val uid = auth.currentUser?.uid ?: error("Usuário não autenticado.")
+        if (loanId.isBlank() || title.isBlank() || installmentAmount <= 0.0) return@runCatching
+        val updates = mutableMapOf<String, Any>(
+            "title" to title.take(150),
+            "installmentAmount" to installmentAmount
+        )
+        if (dueDay != null) {
+            updates["dueDay"] = dueDay.coerceIn(1, 31)
+        }
+        rootDoc(uid, sharedSpaceId)
+            .collection("loans")
+            .document(loanId)
+            .update(updates)
+            .await()
     }
 
     suspend fun payOrAmortizeLoanInstallment(
@@ -626,59 +818,116 @@ class TransactionRepository @Inject constructor(
     ): Result<Unit> = runCatching {
         val uid = auth.currentUser?.uid ?: error("Usuário não autenticado.")
         val newPaidCount = (loan.paidInstallments + installmentsPaidNow).coerceAtMost(loan.totalInstallments)
-        val updatedLoan = loan.copy(
-            paidInstallments = newPaidCount,
-            lastPaidMonthKey = if (!isAmortization) monthKey else loan.lastPaidMonthKey
+        val remainingAfter = (loan.totalInstallments - newPaidCount).coerceAtLeast(0)
+
+        val root = rootDoc(uid, sharedSpaceId)
+        val loanRef = root.collection("loans").document(loan.id)
+        val txCol = root.collection("transactions")
+        val category = InstallmentSeriesHelper.categoryForLoan(loan)
+        val defaultAccount = if (sharedSpaceId.isNotBlank()) {
+            BankAccountOption.CONTA_CASAL.label
+        } else {
+            InstallmentSeriesHelper.LOAN_DEFAULT_ACCOUNT
+        }
+
+        val loanUpdates = mapOf<String, Any>(
+            "paidInstallments" to newPaidCount,
+            "lastPaidMonthKey" to (if (!isAmortization) monthKey else loan.lastPaidMonthKey).take(20)
         )
 
         val batch = firestore.batch()
-        val loanRef = rootDoc(uid, sharedSpaceId).collection("loans").document(loan.id)
-        val txDoc = rootDoc(uid, sharedSpaceId).collection("transactions").document()
+        batch.update(loanRef, loanUpdates)
 
-        val labelSuffix = if (isAmortization) {
-            "Amortização +${installmentsPaidNow}x (${newPaidCount}/${loan.totalInstallments})"
+        if (!isAmortization) {
+            val detId = InstallmentSeriesHelper.loanInstallmentTxId(loan.id, newPaidCount)
+            val detRef = txCol.document(detId)
+            val detSnap = runCatching { detRef.get().await() }.getOrNull()
+
+            if (detSnap != null && detSnap.exists()) {
+                batch.update(
+                    detRef,
+                    mapOf(
+                        "title" to InstallmentSeriesHelper.buildInstallmentTitle(loan.title, newPaidCount, loan.totalInstallments),
+                        "amount" to customPaidAmount,
+                        "notes" to "${loan.loanType} • Parcela paga ✅ • Restam $remainingAfter parcelas"
+                    )
+                )
+            } else {
+                val tx = FinancialTransaction(
+                    id = detId,
+                    title = InstallmentSeriesHelper.buildInstallmentTitle(loan.title, newPaidCount, loan.totalInstallments),
+                    amount = customPaidAmount,
+                    type = TransactionType.EXPENSE.name,
+                    category = category,
+                    dateTimestamp = targetTimestamp,
+                    paymentMethod = "Boleto / Débito",
+                    accountName = defaultAccount,
+                    notes = "${loan.loanType} • Parcela paga ✅ • Restam $remainingAfter parcelas",
+                    createdByAi = false,
+                    isRecurring = false,
+                    installmentCount = loan.totalInstallments,
+                    installmentIndex = newPaidCount,
+                    expenseNature = ExpenseNature.DEBT.name,
+                    loanId = loan.id,
+                    authorName = currentAuthorName(),
+                    authorUid = uid
+                )
+                batch.set(detRef, tx.toFirestoreMap())
+            }
         } else {
-            "Parcela ${newPaidCount}/${loan.totalInstallments}"
-        }
-        val category = if (loan.loanType.contains("Renegociação", ignoreCase = true) ||
-            loan.loanType.contains("Cartão", ignoreCase = true)
-        ) {
-            TransactionCategory.RENEGOCIACAO.label
-        } else {
-            TransactionCategory.EMPRESTIMOS.label
+            // Na amortização, remove as últimas parcelas futuras antecipadas e lança o valor com desconto neste mês
+            val existingSnap = runCatching {
+                txCol.whereEqualTo("loanId", loan.id).get().await()
+            }.getOrNull()
+            existingSnap?.documents.orEmpty()
+                .filter { ((it.getLong("installmentIndex") ?: 0L).toInt()) > loan.paidInstallments }
+                .sortedByDescending { (it.getLong("installmentIndex") ?: 0L).toInt() }
+                .take(installmentsPaidNow)
+                .forEach { tailDoc -> batch.delete(tailDoc.reference) }
+
+            val amortDoc = txCol.document()
+            val tx = FinancialTransaction(
+                id = amortDoc.id,
+                title = "${loan.title} - Amortização +${installmentsPaidNow}x ($newPaidCount/${loan.totalInstallments})".take(200),
+                amount = customPaidAmount,
+                type = TransactionType.EXPENSE.name,
+                category = category,
+                dateTimestamp = targetTimestamp,
+                paymentMethod = "Boleto / Débito",
+                accountName = defaultAccount,
+                notes = "${loan.loanType} • Restam $remainingAfter parcelas",
+                createdByAi = false,
+                isRecurring = false,
+                installmentCount = loan.totalInstallments,
+                installmentIndex = newPaidCount,
+                expenseNature = ExpenseNature.DEBT.name,
+                loanId = loan.id,
+                authorName = currentAuthorName(),
+                authorUid = uid
+            )
+            batch.set(amortDoc, tx.toFirestoreMap())
         }
 
-        val tx = FinancialTransaction(
-            id = txDoc.id,
-            title = "${loan.title} - $labelSuffix",
-            amount = customPaidAmount,
-            type = TransactionType.EXPENSE.name,
-            category = category,
-            dateTimestamp = targetTimestamp,
-            paymentMethod = "Boleto / Débito",
-            notes = "${loan.loanType} • Restam ${updatedLoan.remainingInstallments} parcelas",
-            createdByAi = false,
-            isRecurring = false,
-            installmentCount = loan.totalInstallments,
-            installmentIndex = newPaidCount,
-            expenseNature = ExpenseNature.DEBT.name,
-            loanId = loan.id,
-            authorName = currentAuthorName(),
-            authorUid = uid
-        )
-
-        batch.set(loanRef, updatedLoan.toFirestoreMap())
-        batch.set(txDoc, tx.toFirestoreMap())
         batch.commit().await()
     }
 
     suspend fun deleteLoanContract(loanId: String, sharedSpaceId: String = ""): Result<Unit> = runCatching {
         val uid = auth.currentUser?.uid ?: error("Usuário não autenticado.")
-        rootDoc(uid, sharedSpaceId)
-            .collection("loans")
-            .document(loanId)
-            .delete()
-            .await()
+        val root = rootDoc(uid, sharedSpaceId)
+        val linkedSnap = runCatching {
+            root.collection("transactions").whereEqualTo("loanId", loanId).get().await()
+        }.getOrNull()
+
+        val ops = mutableListOf<(com.google.firebase.firestore.WriteBatch) -> Unit>()
+        ops.add { batch -> batch.delete(root.collection("loans").document(loanId)) }
+        linkedSnap?.documents.orEmpty().forEach { doc ->
+            ops.add { batch -> batch.delete(doc.reference) }
+        }
+        ops.chunked(400).forEach { chunk ->
+            val batch = firestore.batch()
+            chunk.forEach { op -> op(batch) }
+            batch.commit().await()
+        }
     }
 
     // --- Caixinhas / Metas de Economia ---

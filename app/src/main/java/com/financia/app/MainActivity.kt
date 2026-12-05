@@ -193,11 +193,16 @@ fun FinancIAAppRoot(
         FinancIAWidgetProvider.refreshWidgets(context)
     }
 
-    LaunchedEffect(uiState.lastDeletedTransaction) {
-        val deleted = uiState.lastDeletedTransaction
-        if (deleted != null) {
+    LaunchedEffect(uiState.lastDeletedTransactions) {
+        val deletedList = uiState.lastDeletedTransactions
+        if (deletedList.isNotEmpty()) {
+            val message = if (deletedList.size == 1) {
+                "'${deletedList.first().title}' excluído"
+            } else {
+                "${deletedList.size} parcelas excluídas (esta e seguintes)"
+            }
             val result = snackbarHostState.showSnackbar(
-                message = "'${deleted.title}' excluído",
+                message = message,
                 actionLabel = "Desfazer",
                 duration = SnackbarDuration.Short
             )
@@ -626,10 +631,21 @@ fun FinancIAAppRoot(
                             onDepositSavingsGoal = { goal, amt ->
                                 viewModel.saveSavingsGoal(goal.copy(currentAmount = goal.currentAmount + amt))
                             },
-                            onEditTransaction = { tx ->
-                                viewModel.updateExistingTransaction(tx) { result ->
+                            seriesCountProvider = viewModel::getSeriesCountFor,
+                            onEditTransaction = { original, edited, applyToAll ->
+                                viewModel.updateExistingTransaction(
+                                    original = original,
+                                    edited = edited,
+                                    applyToAllInstallments = applyToAll
+                                ) { result ->
                                     if (result.isSuccess) {
-                                        Toast.makeText(context, "Lançamento atualizado!", Toast.LENGTH_SHORT).show()
+                                        val count = result.getOrDefault(1)
+                                        val msg = if (count > 1) {
+                                            "$count parcelas atualizadas!"
+                                        } else {
+                                            "Lançamento atualizado!"
+                                        }
+                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                     } else {
                                         Toast.makeText(
                                             context,
