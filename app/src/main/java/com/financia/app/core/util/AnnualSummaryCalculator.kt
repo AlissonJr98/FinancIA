@@ -38,7 +38,8 @@ object AnnualSummaryCalculator {
         val cal = Calendar.getInstance()
         val yearTx = allTransactions.filter { tx ->
             cal.timeInMillis = tx.dateTimestamp
-            cal.get(Calendar.YEAR) == year
+            cal.get(Calendar.YEAR) == year &&
+                !CreditCardInvoiceCalculator.isInvoicePaymentTransaction(tx)
         }
 
         val totalIncome = yearTx.filter { it.isIncome }.sumOf { it.amount }

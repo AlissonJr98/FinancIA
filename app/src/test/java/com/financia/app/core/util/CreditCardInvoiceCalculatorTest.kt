@@ -285,4 +285,108 @@ class CreditCardInvoiceCalculatorTest {
         assertEquals(250.0, novSummary.next3MonthsProjection[0].second, 0.001)
         assertEquals(80.0, novSummary.next3MonthsProjection[1].second, 0.001)
     }
+
+    @Test
+    fun testSeparatesFixedSubscriptionsAndVariablePurchasesAndRespectsRecurrenceEnd() {
+        val card = CreditCardItem(
+            id = "card_sub",
+            name = "Nubank Roxo",
+            limitTotal = 3000.0,
+            closingDay = 25,
+            dueDay = 5,
+            currentInvoice = 0.0
+        )
+
+        val decStart = InstallmentSeriesHelper.buildTimestampForMonth(2026, java.util.Calendar.DECEMBER, 5)
+        val endOfJan = TransactionInsightsHelper.endOfPreviousMonthTimestamp(
+            selectedMonth = java.util.Calendar.FEBRUARY,
+            selectedYear = 2027
+        )
+        val janPurchaseDate = InstallmentSeriesHelper.buildTimestampForMonth(2027, java.util.Calendar.JANUARY, 10)
+
+        val netflixCancelledInFeb = FinancialTransaction(
+            id = "sub_netflix",
+            title = "Netflix",
+            amount = 45.0,
+            type = TransactionType.EXPENSE.name,
+            category = TransactionCategory.ASSINATURAS.label,
+            paymentMethod = "Cartão de Crédito",
+            accountName = "Nubank Roxo",
+            dateTimestamp = decStart,
+            isRecurring = true,
+            recurrenceEndTimestamp = endOfJan,
+            expenseNature = ExpenseNature.FIXED.name
+        )
+        val gymActive = FinancialTransaction(
+            id = "sub_gym",
+            title = "Academia",
+            amount = 100.0,
+            type = TransactionType.EXPENSE.name,
+            category = TransactionCategory.SAUDE.label,
+            paymentMethod = "Cartão de Crédito",
+            accountName = "Nubank Roxo",
+            dateTimestamp = decStart,
+            isRecurring = true,
+            expenseNature = ExpenseNature.FIXED.name
+        )
+        val sneakerPurchase = FinancialTransaction(
+            id = "buy_sneaker",
+            title = "Tênis (1/2)",
+            amount = 150.0,
+            type = TransactionType.EXPENSE.name,
+            category = TransactionCategory.COMPRAS.label,
+            paymentMethod = "Cartão de Crédito",
+            accountName = "Nubank Roxo",
+            dateTimestamp = janPurchaseDate,
+            installmentCount = 2,
+            installmentIndex = 1,
+            expenseNature = ExpenseNature.VARIABLE.name
+        )
+        val janPayment = FinancialTransaction(
+            id = "pay_jan",
+            title = "Pagamento de Fatura - Nubank Roxo (•••• 1234)",
+            amount = 295.0,
+            type = TransactionType.EXPENSE.name,
+            category = TransactionCategory.RENEGOCIACAO.label,
+            paymentMethod = "Boleto / Pix",
+            accountName = "Nubank Roxo",
+            dateTimestamp = janPurchaseDate
+        )
+
+        val allTx = listOf(netflixCancelledInFeb, gymActive, sneakerPurchase, janPayment)
+
+        // Em Jan/2027: Netflix (45) + Academia (100) + Tênis (150) = 295 bruto, 295 pago -> Paga ✅
+        val janSummary = CreditCardInvoiceCalculator.buildCardSummariesForCycle(
+            cards = listOf(card),
+            allTransactions = allTx,
+            selectedMonth = java.util.Calendar.JANUARY,
+            selectedYear = 2027
+        )["card_sub"]!!
+
+        assertEquals(2, janSummary.fixedItems.size)
+        assertEquals(1, janSummary.variableItems.size)
+        assertEquals(145.0, janSummary.fixedTotal, 0.001)
+        assertEquals(150.0, janSummary.variableTotal, 0.001)
+        assertEquals(295.0, janSummary.grossInvoiceTotal, 0.001)
+        assertEquals(295.0, janSummary.paidAmount, 0.001)
+        assertEquals(0.0, janSummary.remainingToPay, 0.001)
+        assertTrue(janSummary.isFullyPaid)
+
+        // Em Fev/2027: Netflix foi encerrada em Jan -> só Academia (100) aparece!
+        val febSummary = CreditCardInvoiceCalculator.buildCardSummariesForCycle(
+            cards = listOf(card),
+            allTransactions = allTx,
+            selectedMonth = java.util.Calendar.FEBRUARY,
+            selectedYear = 2027
+        )["card_sub"]!!
+
+        assertEquals(1, febSummary.fixedItems.size)
+        assertEquals("Academia", febSummary.fixedItems.first().title)
+        assertEquals(100.0, febSummary.grossInvoiceTotal, 0.001)
+        assertFalse(febSummary.isFullyPaid)
+
+        // Balanço anual 2027 NÃO deve somar `janPayment` (295) como despesa extra duplicada!
+        val annual2027 = AnnualSummaryCalculator.calculate(allTx, 2027)
+        assertEquals(150.0, annual2027.totalExpense, 0.001)
+    }
 }

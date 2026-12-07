@@ -59,6 +59,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -98,6 +99,7 @@ import com.financia.app.ui.components.FinancIASecondaryButton
 import com.financia.app.ui.components.FinancIASegmentedFilter
 import com.financia.app.ui.components.FinancIATextField
 import com.financia.app.ui.theme.AiPurple
+import com.financia.app.ui.theme.IncomeGreen
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -148,6 +150,8 @@ fun SmartEntryScreen(
     var selectedTimestamp by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var notes by remember { mutableStateOf("") }
     var selectedNature by remember { mutableStateOf(ExpenseNature.VARIABLE) }
+    var isRecurringIncome by remember { mutableStateOf(false) }
+    var userTouchedRecurringIncome by remember { mutableStateOf(false) }
     var installmentCount by remember { mutableIntStateOf(1) }
     var customInstallmentText by remember { mutableStateOf("1") }
     var isCustomInstallment by remember { mutableStateOf(false) }
@@ -601,7 +605,12 @@ fun SmartEntryScreen(
                     }
                     SegmentedButton(
                         selected = isIncome,
-                        onClick = { isIncome = true },
+                        onClick = {
+                            isIncome = true
+                            if (!userTouchedRecurringIncome && selectedCategory == TransactionCategory.SALARIO.label) {
+                                isRecurringIncome = true
+                            }
+                        },
                         shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                         icon = { Icon(Icons.Default.ArrowUpward, contentDescription = null, modifier = Modifier.size(16.dp)) }
                     ) {
@@ -757,6 +766,9 @@ fun SmartEntryScreen(
                             isCategoryAutoDetected = false
                             val catEnum = TransactionCategory.fromLabelOrName(chosen)
                             selectedNature = catEnum.defaultNature
+                            if (isIncome && !userTouchedRecurringIncome && catEnum == TransactionCategory.SALARIO) {
+                                isRecurringIncome = true
+                            }
                         },
                         optionIconProvider = { CategoryIconMapper.getIcon(it) },
                         optionColorProvider = { Color(TransactionCategory.fromLabelOrName(it).colorHex) },
@@ -778,7 +790,48 @@ fun SmartEntryScreen(
                     )
                 }
 
-                if (!isIncome) {
+                if (isIncome) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = IncomeGreen.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, IncomeGreen.copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "🔄 Repetir todo mês (Salário / Renda Fixa)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = IncomeGreen
+                                )
+                                Text(
+                                    text = if (isRecurringIncome) {
+                                        "Aparecerá automaticamente nos próximos meses para projetar seu saldo real!"
+                                    } else {
+                                        "Receita única lançada apenas nesta data"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Switch(
+                                checked = isRecurringIncome,
+                                onCheckedChange = {
+                                    userTouchedRecurringIncome = true
+                                    isRecurringIncome = it
+                                }
+                            )
+                        }
+                    }
+                } else {
                     FinancIADropdownField(
                         label = "Tipo de Despesa (Fixa, Variável ou Empréstimo)",
                         selectedValue = selectedNature.label,
@@ -1024,10 +1077,10 @@ fun SmartEntryScreen(
                             selectedTimestamp,
                             notes,
                             wasPopulatedByAi,
-                            selectedNature == ExpenseNature.FIXED && installmentCount == 1,
+                            if (isIncome) isRecurringIncome else (selectedNature == ExpenseNature.FIXED && installmentCount == 1),
                             if (isIncome) 1 else installmentCount,
                             if (isIncome || installmentCount <= 1) 1 else installmentPlan.startInstallmentIndex,
-                            selectedNature.name
+                            if (isIncome && isRecurringIncome) ExpenseNature.FIXED.name else selectedNature.name
                         )
                         onTransactionSavedNavigateHome()
                     }

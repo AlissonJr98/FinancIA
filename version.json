@@ -1,7 +1,7 @@
 {
-  "versionCode": 23,
-  "versionName": "2.0.7",
-  "title": "FinancIA v2.0.7 — Pago vs. Previsto, Fila Bancária, WorkManager & Polimento Geral",
-  "notes": "• Polimento no Início: badge fixo de parcela (ex.: 2/36) sempre visível ao lado do título e filtros sem cortes de texto\n• Fluxo de caixa real: Saldo Atual (já pago) vs. Saldo Previsto (incluindo parcelas a pagar) com botão de 1 toque Pago / A pagar\n• Contas Fixas (Água/Luz): comparativo percentual automático vs. mês anterior (▲ +X% / ▼ -X%)\n• Dívidas & Cartões: mês exato de quitação (Acaba em Mês/Ano), vínculo de banco no cadastro de empréstimos e sugestão automática de próxima fatura após o fechamento do cartão\n• Automação & WhatsApp: lembretes em segundo plano via WorkManager (mesmo com o app fechado), fila de revisão para notificações de banco (Confirmar/Ignorar) e botão Resumo WhatsApp no Início",
-  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.7/FinancIA.apk"
+  "versionCode": 24,
+  "versionName": "2.0.8",
+  "title": "FinancIA v2.0.8 — Gestor Completo de Cartões, Faturas Consolidadas, Radar 7 Dias & Salário Fixo",
+  "notes": "• Gestor completo dentro de Meus Cartões: lance contas fixas/assinaturas (Netflix, Spotify, Academia...) e compras/parcelas direto no cartão, com edição em série, exclusão/encerramento, importação de fatura (CSV/OFX) e estorno de pagamento\n• Histórico limpo no Início: compras de cartões cadastrados agora aparecem agrupadas em 1 linha consolidada de fatura por cartão (com status Pago/A pagar e sem duplicar valores no saldo ou no gráfico de categorias)\n• Salário e Receitas Fixas automáticas: ative sua renda fixa mensal no Início ou em Lançar IA para projetar automaticamente o saldo real dos meses futuros\n• Radar Próximos Vencimentos (7 dias): resumo no topo do Início somando contas fixas, parcelas de dívidas e faturas que vencem nos próximos dias\n• Início mais leve: blocos analíticos secundários organizados na seção recolhível Análises Avançadas & Metas",
+  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.8/FinancIA.apk"
 }

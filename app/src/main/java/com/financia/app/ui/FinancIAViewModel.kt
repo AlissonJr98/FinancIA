@@ -200,11 +200,12 @@ class FinancIAViewModel @Inject constructor(
                 .replaceFirstChar { it.titlecase(Locale("pt", "BR")) }
 
             val monthTx = list.filter { tx ->
-                TransactionInsightsHelper.isTransactionVisibleInMonth(
-                    tx = tx,
-                    targetMonth = m,
-                    targetYear = y
-                )
+                !CreditCardInvoiceCalculator.isInvoicePaymentTransaction(tx) &&
+                    TransactionInsightsHelper.isTransactionVisibleInMonth(
+                        tx = tx,
+                        targetMonth = m,
+                        targetYear = y
+                    )
             }
 
             val income = monthTx.filter { it.isIncome }.sumOf { it.amount }
@@ -718,6 +719,136 @@ class FinancIAViewModel @Inject constructor(
         }
     }
 
+    fun unpayCreditCardInvoice(card: CreditCardItem) {
+        viewModelScope.launch {
+            val spaceId = currentActiveSpaceId()
+            val state = _uiState.value
+            val cal = Calendar.getInstance()
+            val paymentIds = allTransactions.value
+                .filter { tx ->
+                    if (!CreditCardInvoiceCalculator.isInvoicePaymentForCard(tx, card)) return@filter false
+                    cal.timeInMillis = tx.dateTimestamp
+                    cal.get(Calendar.MONTH) == state.selectedMonth && cal.get(Calendar.YEAR) == state.selectedYear
+                }
+                .map { it.id }
+            if (paymentIds.isNotEmpty()) {
+                transactionRepository.deleteTransactionsBatch(paymentIds, spaceId)
+            }
+        }
+    }
+
+    fun importCreditCardStatementFile(
+        context: Context,
+        uri: Uri,
+        card: CreditCardItem,
+        onComplete: (Int) -> Unit
+    ) {
+        viewModelScope.launch {
+            val spaceId = currentActiveSpaceId()
+            val state = _uiState.value
+            val parsedList = BankStatementImporter.parseStatementUri(
+                context = context,
+                uri = uri,
+                defaultAccountName = card.name,
+                aiRepository = aiRepository
+            ).filter { !it.isIncome && it.amount > 0.0 && !CreditCardInvoiceCalculator.isInvoicePaymentTransaction(it) }
+
+            val targetTime = CreditCardInvoiceCalculator.defaultPurchaseTimestampForCycle(
+                selectedMonth = state.selectedMonth,
+                selectedYear = state.selectedYear,
+                closingDay = card.closingDay
+            )
+            parsedList.forEach { tx ->
+                transactionRepository.addTransaction(
+                    tx.copy(
+                        paymentMethod = "Cartão de Crédito",
+                        accountName = card.name,
+                        dateTimestamp = targetTime,
+                        isPaid = false,
+                        notes = "Importado na fatura ${card.name}",
+                        authorName = userProfileConfig.value.displayName
+                    ),
+                    spaceId
+                )
+            }
+            onComplete(parsedList.size)
+        }
+    }
+
+    fun addRecurringIncomeQuick(
+        title: String,
+        amount: Double,
+        dayOfMonth: Int,
+        accountName: String
+    ) {
+        if (title.isBlank() || amount <= 0.0) return
+        viewModelScope.launch {
+            val spaceId = currentActiveSpaceId()
+            val state = _uiState.value
+            val safeAccount = AccountScopeResolver.sanitizeAccountForMode(accountName, spaceId.isNotBlank())
+            val ts = InstallmentSeriesHelper.buildTimestampForMonth(
+                year = state.selectedYear,
+                month = state.selectedMonth,
+                desiredDay = dayOfMonth.coerceIn(1, 31)
+            )
+            val tx = FinancialTransaction(
+                title = title.trim(),
+                amount = amount,
+                type = TransactionType.INCOME.name,
+                category = TransactionCategory.SALARIO.label,
+                dateTimestamp = ts,
+                paymentMethod = "Pix",
+                accountName = safeAccount,
+                notes = "Receita fixa mensal recorrente (dia ${dayOfMonth.coerceIn(1, 31)})",
+                createdByAi = false,
+                isRecurring = true,
+                installmentCount = 1,
+                installmentIndex = 1,
+                expenseNature = ExpenseNature.FIXED.name,
+                isPaid = true,
+                authorName = userProfileConfig.value.displayName
+            )
+            transactionRepository.addTransaction(tx, spaceId)
+        }
+    }
+
+    fun addCreditCardItem(
+        card: CreditCardItem,
+        title: String,
+        amount: Double,
+        category: String,
+        dateTimestamp: Long,
+        notes: String,
+        isFixedRecurring: Boolean,
+        installmentCount: Int = 1,
+        installmentStartIndex: Int = 1
+    ) {
+        if (title.isBlank() || amount <= 0.0) return
+        viewModelScope.launch {
+            val spaceId = currentActiveSpaceId()
+            val safeCount = if (isFixedRecurring) 1 else installmentCount.coerceIn(1, 360)
+            val safeStartIndex = if (isFixedRecurring) 1 else installmentStartIndex.coerceIn(1, safeCount)
+            val tx = FinancialTransaction(
+                title = title.trim(),
+                amount = amount,
+                type = TransactionType.EXPENSE.name,
+                category = category,
+                dateTimestamp = dateTimestamp,
+                paymentMethod = "Cartão de Crédito",
+                accountName = card.name,
+                notes = notes.trim(),
+                createdByAi = false,
+                isRecurring = isFixedRecurring,
+                installmentCount = safeCount,
+                installmentIndex = safeStartIndex,
+                expenseNature = if (isFixedRecurring) ExpenseNature.FIXED.name else ExpenseNature.VARIABLE.name,
+                isPaid = false,
+                authorName = userProfileConfig.value.displayName
+            )
+            transactionRepository.addTransaction(tx, spaceId)
+        }
+    }
+
     // --- OTA Auto-Update ---
 
     fun checkForGitHubUpdates(silent: Boolean = false) {
@@ -1138,7 +1269,13 @@ class FinancIAViewModel @Inject constructor(
 
         viewModelScope.launch {
             if (toDelete.isRecurring) {
-                val startOrder = InstallmentSeriesHelper.monthOrder(toDelete.dateTimestamp)
+                val matchedCard = CreditCardInvoiceCalculator.resolveCardForTransaction(toDelete, rawCreditCards.value)
+                val startOrder = if (matchedCard != null) {
+                    val (cy, cm) = CreditCardInvoiceCalculator.billingCycleForPurchase(toDelete.dateTimestamp, matchedCard.closingDay)
+                    cy * 12 + cm
+                } else {
+                    InstallmentSeriesHelper.monthOrder(toDelete.dateTimestamp)
+                }
                 val selectedOrder = state.selectedYear * 12 + state.selectedMonth
                 if (selectedOrder > startOrder) {
                     val endTs = TransactionInsightsHelper.endOfPreviousMonthTimestamp(

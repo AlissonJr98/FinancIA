@@ -630,6 +630,19 @@ fun FinancIAAppRoot(
                             onSaveCreditCard = viewModel::saveCreditCard,
                             onDeleteCreditCard = viewModel::deleteCreditCard,
                             onPayCreditCardInvoice = viewModel::payCreditCardInvoice,
+                            onUnpayCreditCardInvoice = viewModel::unpayCreditCardInvoice,
+                            onImportCreditCardStatement = { uri, card ->
+                                viewModel.importCreditCardStatementFile(context, uri, card) { count ->
+                                    val msg = if (count > 0) {
+                                        "$count compra(s) importada(s) na fatura ${card.name}!"
+                                    } else {
+                                        "Nenhuma compra válida encontrada no arquivo (use CSV ou OFX)."
+                                    }
+                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                }
+                            },
+                            onAddRecurringIncomeQuick = viewModel::addRecurringIncomeQuick,
+                            onAddCreditCardItem = viewModel::addCreditCardItem,
                             onDepositSavingsGoal = { goal, amt ->
                                 viewModel.saveSavingsGoal(goal.copy(currentAmount = goal.currentAmount + amt))
                             },

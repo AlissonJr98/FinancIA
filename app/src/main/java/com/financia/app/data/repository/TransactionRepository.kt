@@ -285,6 +285,7 @@ class TransactionRepository @Inject constructor(
                     "paymentMethod" to tx.paymentMethod.take(60),
                     "accountName" to tx.accountName.ifBlank { BankAccountOption.NUBANK.label }.take(80),
                     "notes" to tx.notes.take(500),
+                    "isRecurring" to tx.isRecurring,
                     "expenseNature" to tx.expenseNature
                 )
                 batch.update(col.document(tx.id), updates)
@@ -382,11 +383,10 @@ class TransactionRepository @Inject constructor(
     ): Result<Unit> = runCatching {
         val uid = auth.currentUser?.uid ?: error("Usuário não autenticado.")
         require(transaction.id.isNotBlank()) { "ID da transação inválido." }
-        val updated = transaction.copy(recurrenceEndTimestamp = endTimestamp)
         rootDoc(uid, sharedSpaceId)
             .collection("transactions")
             .document(transaction.id)
-            .set(updated.toFirestoreMap())
+            .update("recurrenceEndTimestamp", endTimestamp)
             .await()
     }
 

@@ -43,6 +43,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -95,6 +96,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -118,12 +120,18 @@ import com.financia.app.core.notifications.PendingBankCapture
 import com.financia.app.core.util.AccountScopeResolver
 import com.financia.app.core.util.AnnualSummary
 import com.financia.app.core.util.AnnualSummaryCalculator
+import com.financia.app.core.util.CreditCardInvoiceCalculator
 import com.financia.app.core.util.CreditCardMonthlySummary
 import com.financia.app.core.util.CurrencyInputFormatter
 import com.financia.app.core.util.DashboardVisibilityConfig
+import com.financia.app.core.util.InstallmentAmountMode
+import com.financia.app.core.util.InstallmentPlanCalculator
 import com.financia.app.core.util.InstallmentSeriesHelper
+import com.financia.app.core.util.SmartEntryParser
 import com.financia.app.core.util.SpendingAlert
 import com.financia.app.core.util.SpendingAlertSeverity
+import com.financia.app.core.util.UpcomingDueRadarCalculator
+import com.financia.app.core.util.UpcomingDueSource
 import com.financia.app.core.widget.FinancIAWidgetProvider
 import com.financia.app.data.model.BankAccountOption
 import com.financia.app.data.model.CreditCardItem
@@ -198,6 +206,20 @@ fun DashboardScreen(
     onSaveCreditCard: (CreditCardItem) -> Unit = {},
     onDeleteCreditCard: (String) -> Unit = {},
     onPayCreditCardInvoice: (CreditCardItem, Double) -> Unit = { _, _ -> },
+    onUnpayCreditCardInvoice: (CreditCardItem) -> Unit = {},
+    onImportCreditCardStatement: (Uri, CreditCardItem) -> Unit = { _, _ -> },
+    onAddRecurringIncomeQuick: (title: String, amount: Double, dayOfMonth: Int, accountName: String) -> Unit = { _, _, _, _ -> },
+    onAddCreditCardItem: (
+        card: CreditCardItem,
+        title: String,
+        amount: Double,
+        category: String,
+        dateTimestamp: Long,
+        notes: String,
+        isFixedRecurring: Boolean,
+        installmentCount: Int,
+        installmentStartIndex: Int
+    ) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
     onDepositSavingsGoal: (SavingsGoal, Double) -> Unit = { _, _ -> },
     seriesCountProvider: (FinancialTransaction) -> Int = { 1 },
     onEditTransaction: (FinancialTransaction, FinancialTransaction, Boolean) -> Unit,
@@ -237,17 +259,34 @@ fun DashboardScreen(
             else -> "Boa noite"
         }
     }
-    val todayDay = remember { Calendar.getInstance().get(Calendar.DAY_OF_MONTH) }
+    val todayCal = remember { Calendar.getInstance() }
+    val todayDay = remember { todayCal.get(Calendar.DAY_OF_MONTH) }
+    val todayMonth = remember { todayCal.get(Calendar.MONTH) }
+    val todayYear = remember { todayCal.get(Calendar.YEAR) }
 
     var showBudgetDialog by remember { mutableStateOf(false) }
     var showCategoryBudgetDialog by remember { mutableStateOf(false) }
     var showRenegotiateCardDialog by remember { mutableStateOf(false) }
     var showCanIBuyDialog by remember { mutableStateOf(false) }
     var showAnnualSummaryDialog by remember { mutableStateOf(false) }
+    var showQuickSalaryDialog by remember { mutableStateOf(false) }
+    var isAdvancedAnalyticsExpanded by remember { mutableStateOf(false) }
     var showAddCardDialog by remember { mutableStateOf(false) }
     var editingCardDialog by remember { mutableStateOf<CreditCardItem?>(null) }
     var cardToDetailDialog by remember { mutableStateOf<CreditCardItem?>(null) }
+    var cardToAddItemDialog by remember { mutableStateOf<CreditCardItem?>(null) }
+    var cardPendingStatementImport by remember { mutableStateOf<CreditCardItem?>(null) }
     var cardToDeleteConfirm by remember { mutableStateOf<CreditCardItem?>(null) }
+
+    val cardStatementPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        val targetCard = cardPendingStatementImport
+        if (uri != null && targetCard != null) {
+            onImportCreditCardStatement(uri, targetCard)
+        }
+        cardPendingStatementImport = null
+    }
     var cardToPayDialog by remember { mutableStateOf<CreditCardItem?>(null) }
     var goalToDepositDialog by remember { mutableStateOf<SavingsGoal?>(null) }
     var selectedCalendarDay by remember { mutableStateOf<Int?>(null) }
@@ -257,15 +296,45 @@ fun DashboardScreen(
     var selectedAccountFilter by remember { mutableStateOf("Todas") }
     var selectedSortOption by remember { mutableStateOf("Mais Recentes") }
 
-    // Resumo de saldo por Banco / Conta (Contas Fixas agrupadas em card próprio sem banco)
-    val bankAccountsSummary = remember(transactions) {
-        transactions
-            .groupBy { it.displayAccountGroup }
-            .map { (accName, list) ->
-                val inc = list.filter { it.isIncome }.sumOf { it.amount }
-                val exp = list.filter { !it.isIncome }.sumOf { it.amount }
-                Triple(accName, inc, exp)
-            }
+    // Separação limpa entre lançamentos fora de cartão e faturas consolidadas dos cartões cadastrados
+    // (evita poluir o histórico com dezenas de compras no crédito e impede contagem dupla ao pagar fatura)
+    val managedCardTxIds = remember(transactions, creditCards) {
+        if (creditCards.isEmpty()) emptySet()
+        else transactions
+            .filter { CreditCardInvoiceCalculator.resolveCardForTransaction(it, creditCards) != null }
+            .map { it.id }
+            .toSet()
+    }
+    val invoicePaymentTxIds = remember(transactions, creditCards) {
+        if (creditCards.isEmpty()) emptySet()
+        else transactions
+            .filter { tx -> creditCards.any { card -> CreditCardInvoiceCalculator.isInvoicePaymentForCard(tx, card) } }
+            .map { it.id }
+            .toSet()
+    }
+    val nonCardTransactions = remember(transactions, managedCardTxIds, invoicePaymentTxIds) {
+        transactions.filter { it.id !in managedCardTxIds && it.id !in invoicePaymentTxIds }
+    }
+    val activeCardSummaries = remember(creditCards, creditCardSummaries) {
+        creditCards.mapNotNull { creditCardSummaries[it.id] }
+            .filter { it.grossInvoiceTotal > 0.0 }
+    }
+
+    // Resumo de saldo por Banco / Conta (Contas Fixas agrupadas em card próprio; Cartões consolidados na fatura)
+    val bankAccountsSummary = remember(nonCardTransactions, activeCardSummaries) {
+        val grouped = mutableMapOf<String, Pair<Double, Double>>()
+        nonCardTransactions.forEach { tx ->
+            val key = tx.displayAccountGroup
+            val (inc, exp) = grouped[key] ?: (0.0 to 0.0)
+            grouped[key] = if (tx.isIncome) (inc + tx.amount) to exp else inc to (exp + tx.amount)
+        }
+        activeCardSummaries.forEach { summary ->
+            val key = summary.card.name
+            val (inc, exp) = grouped[key] ?: (0.0 to 0.0)
+            grouped[key] = inc to (exp + summary.grossInvoiceTotal)
+        }
+        grouped.entries
+            .map { (accName, pair) -> Triple(accName, pair.first, pair.second) }
             .sortedByDescending { it.second + it.third }
     }
 
@@ -307,18 +376,20 @@ fun DashboardScreen(
         return if (isPrivacyMode) "R$ ••••••" else currencyFormatter.format(value)
     }
 
-    val totalIncome = remember(transactions) {
-        transactions.filter { it.isIncome }.sumOf { it.amount }
+    val totalIncome = remember(nonCardTransactions) {
+        nonCardTransactions.filter { it.isIncome }.sumOf { it.amount }
     }
-    val totalExpense = remember(transactions) {
-        transactions.filter { !it.isIncome }.sumOf { it.amount }
+    val paidExpense = remember(nonCardTransactions, activeCardSummaries) {
+        val nonCardPaid = nonCardTransactions.filter { !it.isIncome && it.isPaid }.sumOf { it.amount }
+        val cardsPaid = activeCardSummaries.sumOf { it.paidAmount.coerceAtMost(it.grossInvoiceTotal) }
+        nonCardPaid + cardsPaid
     }
-    val paidExpense = remember(transactions) {
-        transactions.filter { !it.isIncome && it.isPaid }.sumOf { it.amount }
+    val pendingExpense = remember(nonCardTransactions, activeCardSummaries) {
+        val nonCardPending = nonCardTransactions.filter { !it.isIncome && !it.isPaid }.sumOf { it.amount }
+        val cardsPending = activeCardSummaries.sumOf { it.remainingToPay }
+        nonCardPending + cardsPending
     }
-    val pendingExpense = remember(transactions) {
-        transactions.filter { !it.isIncome && !it.isPaid }.sumOf { it.amount }
-    }
+    val totalExpense = paidExpense + pendingExpense
     val balance = totalIncome - totalExpense
     val currentPaidBalance = totalIncome - paidExpense
 
@@ -333,11 +404,13 @@ fun DashboardScreen(
     }
 
     // Despesas Fixas vs. Dívidas vs. Variáveis (Regra 50-30-20)
-    val debtExpense = remember(transactions) {
-        transactions.filter { !it.isIncome && it.isDebtNature }.sumOf { it.amount }
+    val debtExpense = remember(nonCardTransactions) {
+        nonCardTransactions.filter { !it.isIncome && it.isDebtNature }.sumOf { it.amount }
     }
-    val essentialFixedExpense = remember(transactions, debtExpense) {
-        transactions.filter { !it.isIncome && it.isFixedOrDebt && !it.isDebtNature }.sumOf { it.amount }
+    val essentialFixedExpense = remember(nonCardTransactions, activeCardSummaries) {
+        val nonCardFixed = nonCardTransactions.filter { !it.isIncome && it.isFixedOrDebt && !it.isDebtNature }.sumOf { it.amount }
+        val cardFixed = activeCardSummaries.sumOf { it.fixedTotal }
+        nonCardFixed + cardFixed
     }
     val fixedAndDebtExpense = debtExpense + essentialFixedExpense
     val variableExpense = remember(totalExpense, fixedAndDebtExpense) {
@@ -347,10 +420,12 @@ fun DashboardScreen(
         savingsGoals.sumOf { it.currentAmount }
     }
 
-    val creditCardTotal = remember(transactions) {
-        transactions.filter {
+    val creditCardTotal = remember(activeCardSummaries, nonCardTransactions) {
+        val managedTotal = activeCardSummaries.sumOf { it.grossInvoiceTotal }
+        val unmatchedCredit = nonCardTransactions.filter {
             !it.isIncome && it.paymentMethod.contains("Crédito", ignoreCase = true)
         }.sumOf { it.amount }
+        managedTotal + unmatchedCredit
     }
 
     val pendingFixedBillsCount = remember(fixedBills, monthKey) {
@@ -358,6 +433,19 @@ fun DashboardScreen(
     }
     val pendingLoansCount = remember(loans, monthKey) {
         loans.count { it.remainingInstallments > 0 && !it.isPaidInMonth(monthKey) }
+    }
+
+    val upcomingDueRadar = remember(selectedMonth, selectedYear, todayMonth, todayYear, todayDay, fixedBills, loans, activeCardSummaries) {
+        UpcomingDueRadarCalculator.calculate(
+            selectedMonth = selectedMonth,
+            selectedYear = selectedYear,
+            todayMonth = todayMonth,
+            todayYear = todayYear,
+            todayDay = todayDay,
+            fixedBills = fixedBills,
+            loans = loans,
+            cardSummaries = activeCardSummaries
+        )
     }
 
     val healthScore = remember(totalIncome, totalExpense, monthlyBudget) {
@@ -373,23 +461,66 @@ fun DashboardScreen(
         }
     }
 
-    val categoryBreakdown = remember(transactions) {
-        transactions
-            .filter { !it.isIncome }
-            .groupBy { it.category }
-            .mapValues { (_, list) -> list.sumOf { it.amount } }
-            .entries
-            .sortedByDescending { it.value }
+    // Gráfico de Categorias: mantém a categoria real de cada compra dentro dos cartões + despesas avulsas
+    val categoryBreakdown = remember(nonCardTransactions, activeCardSummaries) {
+        val byCategory = mutableMapOf<String, Double>()
+        nonCardTransactions.filter { !it.isIncome }.forEach { tx ->
+            byCategory[tx.category] = (byCategory[tx.category] ?: 0.0) + tx.amount
+        }
+        activeCardSummaries.forEach { summary ->
+            summary.invoiceItems.forEach { tx ->
+                byCategory[tx.category] = (byCategory[tx.category] ?: 0.0) + tx.amount
+            }
+            val itemizedSum = summary.invoiceItems.sumOf { it.amount }
+            val unitemizedBase = (summary.grossInvoiceTotal - itemizedSum).coerceAtLeast(0.0)
+            if (unitemizedBase > 0.01) {
+                val fallbackCat = TransactionCategory.COMPRAS.label
+                byCategory[fallbackCat] = (byCategory[fallbackCat] ?: 0.0) + unitemizedBase
+            }
+        }
+        byCategory.entries.sortedByDescending { it.value }
     }
 
-    val filteredTransactions = remember(transactions, selectedCategory, searchQuery, selectedNatureFilter, selectedAccountFilter, selectedSortOption) {
-        val filtered = transactions.filter { tx ->
+    val filteredCardInvoices = remember(activeCardSummaries, selectedCategory, searchQuery, selectedNatureFilter, selectedAccountFilter, selectedSortOption) {
+        val filtered = activeCardSummaries.filter { summary ->
+            val matchesNature = when (selectedNatureFilter) {
+                "Apenas Receitas (+)", "Apenas Receitas" -> false
+                "Empréstimos & Dívidas" -> false
+                "Apenas Fixas & Empréstimos" -> summary.fixedItems.isNotEmpty()
+                "Apenas Variáveis (Dia a dia)" -> summary.variableItems.isNotEmpty()
+                else -> true
+            }
+            val matchesAccount = selectedAccountFilter == "Todas" ||
+                summary.card.name.equals(selectedAccountFilter, ignoreCase = true)
+            val matchesCat = selectedCategory == null ||
+                summary.invoiceItems.any { it.category.equals(selectedCategory, ignoreCase = true) }
+            val matchesQuery = searchQuery.isBlank() ||
+                summary.card.name.contains(searchQuery, ignoreCase = true) ||
+                "fatura".contains(searchQuery, ignoreCase = true) ||
+                summary.invoiceItems.any { item ->
+                    item.title.contains(searchQuery, ignoreCase = true) ||
+                        item.category.contains(searchQuery, ignoreCase = true) ||
+                        item.notes.contains(searchQuery, ignoreCase = true)
+                }
+            matchesNature && matchesAccount && matchesCat && matchesQuery
+        }
+        when (selectedSortOption) {
+            "Maior Valor (R$)" -> filtered.sortedByDescending { it.grossInvoiceTotal }
+            "Menor Valor (R$)" -> filtered.sortedBy { it.grossInvoiceTotal }
+            "Ordem Alfabética (A-Z)" -> filtered.sortedBy { it.card.name.lowercase() }
+            else -> filtered.sortedByDescending { it.grossInvoiceTotal }
+        }
+    }
+
+    val filteredTransactions = remember(nonCardTransactions, selectedCategory, searchQuery, selectedNatureFilter, selectedAccountFilter, selectedSortOption) {
+        val filtered = nonCardTransactions.filter { tx ->
             val matchesCat = selectedCategory == null || tx.category.equals(selectedCategory, ignoreCase = true)
             val matchesAccount = selectedAccountFilter == "Todas" ||
                 tx.displayAccountGroup.equals(selectedAccountFilter, ignoreCase = true)
             val matchesNature = when (selectedNatureFilter) {
-                "Apenas Receitas (+)" -> tx.isIncome
-                "Apenas Despesas (-)" -> !tx.isIncome
+                "Apenas Receitas (+)", "Apenas Receitas" -> tx.isIncome
+                "Apenas Despesas (-)", "Apenas Despesas" -> !tx.isIncome
+                "Empréstimos & Dívidas" -> !tx.isIncome && tx.isDebtNature
                 "Apenas Fixas & Empréstimos" -> !tx.isIncome && tx.isFixedOrDebt
                 "Apenas Variáveis (Dia a dia)" -> !tx.isIncome && !tx.isFixedOrDebt
                 else -> true
@@ -578,21 +709,59 @@ fun DashboardScreen(
         )
     }
 
-    // Modal: Extrato Detalhado da Fatura do Cartão + Projeção Futura + Editar / Excluir
+    // Modal: Gestor Completo da Fatura do Cartão (Assinaturas Fixas + Compras/Parcelas Editáveis + Projeção)
     if (cardToDetailDialog != null) {
         val selectedCard = creditCards.firstOrNull { it.id == cardToDetailDialog!!.id } ?: cardToDetailDialog!!
         val summary = creditCardSummaries[selectedCard.id]
         val invoiceItems = summary?.invoiceItems.orEmpty()
+        val fixedItems = summary?.fixedItems.orEmpty()
+        val variableItems = summary?.variableItems.orEmpty()
+        val grossTotal = summary?.grossInvoiceTotal ?: selectedCard.currentInvoice
+        val paidAmt = summary?.paidAmount ?: 0.0
+        val remainingAmt = summary?.remainingToPay ?: selectedCard.currentInvoice
+        val isFullyPaid = summary?.isFullyPaid ?: false
         val next3 = summary?.next3MonthsProjection.orEmpty()
         val bestDay = summary?.bestPurchaseDay ?: ((selectedCard.closingDay % 31) + 1)
+
+        var cardItemsFilter by remember(selectedCard.id) { mutableStateOf("Todos") }
+        val displayedCardItems = when (cardItemsFilter) {
+            "Fixas" -> fixedItems
+            "Compras" -> variableItems
+            else -> invoiceItems
+        }
 
         AlertDialog(
             onDismissRequest = { cardToDetailDialog = null },
             title = {
                 Column {
-                    Text(selectedCard.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = selectedCard.name,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (isFullyPaid) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = IncomeGreen.copy(alpha = 0.16f)
+                            ) {
+                                Text(
+                                    text = "Paga ✅",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = IncomeGreen,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
                     Text(
-                        text = "Fatura $currentMonthLabel • Melhor dia de compra: Dia $bestDay",
+                        text = "Fatura $currentMonthLabel • Fecha dia ${selectedCard.closingDay} • Melhor dia: $bestDay",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -608,37 +777,132 @@ fun DashboardScreen(
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Column {
-                                Text("Fatura do Ciclo", style = MaterialTheme.typography.labelSmall)
-                                Text(
-                                    formatMoney(selectedCard.currentInvoice),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ExpenseRed
-                                )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column {
+                                    Text("Total da Fatura", style = MaterialTheme.typography.labelSmall)
+                                    Text(
+                                        formatMoney(grossTotal),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isFullyPaid) IncomeGreen else ExpenseRed
+                                    )
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text("Limite Disponível", style = MaterialTheme.typography.labelSmall)
+                                    Text(
+                                        formatMoney(selectedCard.limitAvailable),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = IncomeGreen
+                                    )
+                                }
                             }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text("Limite Disponível", style = MaterialTheme.typography.labelSmall)
-                                Text(
-                                    formatMoney(selectedCard.limitAvailable),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = IncomeGreen
-                                )
+                            if (fixedItems.isNotEmpty() || variableItems.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "🔄 Fixas (${fixedItems.size}): ${formatMoney(summary?.fixedTotal ?: 0.0)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "🛍️ Compras (${variableItems.size}): ${formatMoney(summary?.variableTotal ?: 0.0)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            if (paidAmt > 0.0) {
+                                HorizontalDivider()
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "✅ Pago: ${formatMoney(paidAmt)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = IncomeGreen
+                                        )
+                                        Text(
+                                            text = "⏳ Falta: ${formatMoney(remainingAmt)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (remainingAmt > 0.0) WarningAmber else IncomeGreen
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            onUnpayCreditCardInvoice(selectedCard)
+                                            Toast.makeText(
+                                                context,
+                                                "Pagamento da fatura ${selectedCard.name} estornado!",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "Estornar",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = ExpenseRed
+                                        )
+                                    }
+                                }
                             }
                         }
+                    }
+
+                    // Botão principal para lançar Fixa/Assinatura ou Compra/Parcelado direto neste cartão
+                    Button(
+                        onClick = { cardToAddItemDialog = selectedCard },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Lançar Fixa ou Compra no Cartão", maxLines = 1)
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            cardPendingStatementImport = selectedCard
+                            cardStatementPickerLauncher.launch("*/*")
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FileUpload,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Importar Fatura (CSV / OFX)", maxLines = 1)
                     }
 
                     if (next3.any { it.second > 0.0 }) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = "Próximas Faturas (Parcelas)",
+                                text = "Próximas Faturas (Fixas + Parcelas)",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -672,45 +936,145 @@ fun DashboardScreen(
 
                     HorizontalDivider()
 
-                    Text(
-                        text = "Compras nesta fatura (${invoiceItems.size})",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold
+                    FinancIASegmentedFilter(
+                        options = listOf("Todos", "Fixas", "Compras"),
+                        selectedOption = cardItemsFilter,
+                        onOptionSelected = { cardItemsFilter = it },
+                        counts = mapOf(
+                            "Todos" to invoiceItems.size,
+                            "Fixas" to fixedItems.size,
+                            "Compras" to variableItems.size
+                        )
                     )
 
-                    if (invoiceItems.isEmpty()) {
+                    if (displayedCardItems.isEmpty()) {
                         Text(
-                            text = "Nenhuma compra lançada no Cartão de Crédito para este ciclo.",
+                            text = when (cardItemsFilter) {
+                                "Fixas" -> "Nenhuma assinatura ou conta fixa cadastrada neste cartão."
+                                "Compras" -> "Nenhuma compra variável ou parcelada neste ciclo."
+                                else -> "Nenhum item nesta fatura. Toque em 'Lançar Fixa ou Compra no Cartão' acima!"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        invoiceItems.take(12).forEach { tx ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                        val itemDateFmt = remember { SimpleDateFormat("dd/MM", Locale("pt", "BR")) }
+                        displayedCardItems.forEach { tx ->
+                            val isFixedItem = CreditCardInvoiceCalculator.isCardFixedItem(tx)
+                            val hasInst = tx.installmentCount > 1
+                            val cleanTitle = if (hasInst) {
+                                InstallmentSeriesHelper.stripInstallmentSuffix(tx.title).ifBlank { tx.title }
+                            } else {
+                                tx.title
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { editingTransaction = tx },
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = cleanTitle,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            if (isFixedItem) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(4.dp),
+                                                    color = AiPurple.copy(alpha = 0.16f)
+                                                ) {
+                                                    Text(
+                                                        text = "Fixa/mês",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = AiPurple,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                            } else if (hasInst) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(4.dp),
+                                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                                ) {
+                                                    Text(
+                                                        text = "${tx.installmentIndex}/${tx.installmentCount}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = "${tx.category} • ${itemDateFmt.format(Date(tx.dateTimestamp))}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                     Text(
-                                        text = tx.title,
+                                        text = formatMoney(tx.amount),
                                         style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.SemiBold,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ExpenseRed,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        softWrap = false
                                     )
-                                    Text(
-                                        text = "${tx.category} • ${SimpleDateFormat("dd/MM", Locale("pt", "BR")).format(Date(tx.dateTimestamp))}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    IconButton(
+                                        onClick = { editingTransaction = tx },
+                                        modifier = Modifier.size(30.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Editar item",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            onDeleteTransaction(tx.id)
+                                            val msg = if (tx.isRecurring) {
+                                                "Assinatura encerrada a partir de $currentMonthLabel"
+                                            } else if (tx.installmentCount > 1) {
+                                                "Parcela e seguintes removidas"
+                                            } else {
+                                                "Item removido da fatura"
+                                            }
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        },
+                                        modifier = Modifier.size(30.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.DeleteOutline,
+                                            contentDescription = "Excluir item",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
-                                Text(
-                                    text = formatMoney(tx.amount),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ExpenseRed
-                                )
                             }
                         }
                     }
@@ -728,7 +1092,7 @@ fun DashboardScreen(
                             },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Editar", maxLines = 1)
+                            Text("Config. Cartão", maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = {
@@ -737,24 +1101,400 @@ fun DashboardScreen(
                             },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Excluir", color = ExpenseRed, maxLines = 1)
+                            Text("Excluir Cartão", color = ExpenseRed, maxLines = 1)
                         }
                     }
                 }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        cardToDetailDialog = null
-                        cardToPayDialog = selectedCard
+                if (!isFullyPaid && remainingAmt > 0.0) {
+                    Button(
+                        onClick = {
+                            cardToDetailDialog = null
+                            cardToPayDialog = selectedCard
+                        }
+                    ) {
+                        Text("Pagar Fatura")
                     }
-                ) {
-                    Text("Pagar Fatura")
                 }
             },
             dismissButton = {
                 TextButton(onClick = { cardToDetailDialog = null }) {
                     Text("Fechar")
+                }
+            }
+        )
+    }
+
+    // Modal: Lançar Conta Fixa / Assinatura ou Compra / Parcelado direto no Cartão de Crédito
+    if (cardToAddItemDialog != null) {
+        val targetCard = cardToAddItemDialog!!
+        var itemMode by remember(targetCard.id) { mutableStateOf("Compra / Parcelado") }
+        val isFixedMode = itemMode == "Fixa / Assinatura"
+        var itemTitle by remember(targetCard.id) { mutableStateOf("") }
+        var itemAmountDigits by remember(targetCard.id) { mutableStateOf("") }
+        var itemCategory by remember(targetCard.id) { mutableStateOf(TransactionCategory.COMPRAS.label) }
+        var userPickedCat by remember(targetCard.id) { mutableStateOf(false) }
+        var itemDateTs by remember(targetCard.id, selectedMonth, selectedYear) {
+            mutableLongStateOf(
+                CreditCardInvoiceCalculator.defaultPurchaseTimestampForCycle(
+                    selectedMonth = selectedMonth,
+                    selectedYear = selectedYear,
+                    closingDay = targetCard.closingDay
+                )
+            )
+        }
+        var itemNotes by remember(targetCard.id) { mutableStateOf("") }
+        var installmentCount by remember(targetCard.id) { mutableIntStateOf(1) }
+        var isCustomInst by remember(targetCard.id) { mutableStateOf(false) }
+        var customInstText by remember(targetCard.id) { mutableStateOf("1") }
+        var instAmountMode by remember(targetCard.id) { mutableStateOf(InstallmentAmountMode.TOTAL_AMOUNT) }
+        var startInstText by remember(targetCard.id) { mutableStateOf("1") }
+
+        val instOptions = remember {
+            listOf(
+                "À vista (1x)", "2x parcelas", "3x parcelas", "4x parcelas", "5x parcelas",
+                "6x parcelas", "8x parcelas", "10x parcelas", "12x parcelas", "18x parcelas",
+                "24x parcelas", "Personalizado..."
+            )
+        }
+        val parsedEntered = CurrencyInputFormatter.doubleFromDigits(itemAmountDigits)
+        val parsedStart = (startInstText.toIntOrNull() ?: 1).coerceIn(1, installmentCount.coerceAtLeast(1))
+        val plan = remember(parsedEntered, installmentCount, instAmountMode, parsedStart) {
+            InstallmentPlanCalculator.calculate(
+                enteredAmount = parsedEntered,
+                totalInstallments = installmentCount,
+                mode = instAmountMode,
+                startInstallmentIndex = parsedStart
+            )
+        }
+        val cardCatOptions = remember(customCategories) {
+            AccountScopeResolver.availableCategoriesForMode(customCategories, expensesOnly = true)
+        }
+
+        AlertDialog(
+            onDismissRequest = { cardToAddItemDialog = null },
+            title = {
+                Column {
+                    Text("Lançar no ${targetCard.name}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = "Vai direto para a fatura (sem poluir o histórico do Início)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FinancIASegmentedFilter(
+                        options = listOf("Fixa / Assinatura", "Compra / Parcelado"),
+                        selectedOption = itemMode,
+                        onOptionSelected = { next ->
+                            itemMode = next
+                            if (next == "Fixa / Assinatura") {
+                                installmentCount = 1
+                                isCustomInst = false
+                                if (!userPickedCat) itemCategory = TransactionCategory.ASSINATURAS.label
+                            } else if (!userPickedCat) {
+                                itemCategory = TransactionCategory.COMPRAS.label
+                            }
+                        }
+                    )
+
+                    if (isFixedMode) {
+                        Text(
+                            text = "🔄 Repete todo mês automaticamente nesta fatura (ex.: Netflix, Academia, Spotify).",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AiPurple
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf("Netflix", "Spotify", "Academia", "Amazon Prime", "YouTube", "iCloud", "Internet").forEach { preset ->
+                                AssistChip(
+                                    onClick = {
+                                        itemTitle = preset
+                                        if (!userPickedCat) {
+                                            itemCategory = if (preset == "Academia") TransactionCategory.SAUDE.label
+                                            else TransactionCategory.ASSINATURAS.label
+                                        }
+                                    },
+                                    label = { Text(preset, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                    }
+
+                    FinancIATextField(
+                        value = itemTitle,
+                        onValueChange = { nextTitle ->
+                            itemTitle = nextTitle
+                            if (!userPickedCat && nextTitle.trim().length >= 3) {
+                                val detected = SmartEntryParser.detectCategory(nextTitle)
+                                if (detected != TransactionCategory.OUTROS && !detected.isIncomeDefault) {
+                                    itemCategory = detected.label
+                                }
+                            }
+                        },
+                        label = if (isFixedMode) "Nome da Assinatura / Fixa" else "Descrição da Compra",
+                        placeholder = if (isFixedMode) "Ex: Netflix, Academia, Spotify" else "Ex: Pneu, Mercado, Tênis"
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FinancIACurrencyField(
+                            valueDigits = itemAmountDigits,
+                            onValueDigitsChange = { itemAmountDigits = it },
+                            label = when {
+                                isFixedMode -> "Valor Mensal"
+                                installmentCount > 1 && instAmountMode == InstallmentAmountMode.PER_INSTALLMENT -> "Valor Parcela"
+                                installmentCount > 1 -> "Valor Total"
+                                else -> "Valor"
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        FinancIADatePickerField(
+                            label = "Data",
+                            selectedTimestamp = itemDateTs,
+                            onDateSelected = { itemDateTs = it },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    if (!isFixedMode && InstallmentSeriesHelper.shouldSuggestNextInvoiceMonth(itemDateTs, targetCard.closingDay)) {
+                        val nextTs = InstallmentSeriesHelper.nextInvoiceMonthTimestamp(itemDateTs)
+                        val nextLbl = InstallmentSeriesHelper.shortMonthYearLabel(nextTs)
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            color = AiPurple.copy(alpha = 0.12f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Fecha dia ${targetCard.closingDay} • Cai na fatura de $nextLbl",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AiPurple,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+
+                    FinancIADropdownField(
+                        label = "Categoria",
+                        selectedValue = itemCategory,
+                        options = cardCatOptions,
+                        onOptionSelected = {
+                            itemCategory = it
+                            userPickedCat = true
+                        },
+                        optionIconProvider = { CategoryIconMapper.getIcon(it) }
+                    )
+
+                    if (!isFixedMode) {
+                        val instLabel = when {
+                            isCustomInst -> "Personalizado (${installmentCount}x)"
+                            installmentCount == 1 -> "À vista (1x)"
+                            else -> "${installmentCount}x parcelas"
+                        }
+                        FinancIADropdownField(
+                            label = "Parcelamento",
+                            selectedValue = instLabel,
+                            options = instOptions,
+                            onOptionSelected = { opt ->
+                                if (opt.startsWith("Personalizado")) {
+                                    isCustomInst = true
+                                } else {
+                                    isCustomInst = false
+                                    val digits = Regex("""(\d+)""").find(opt)?.value?.toIntOrNull() ?: 1
+                                    installmentCount = digits.coerceIn(1, 360)
+                                    customInstText = installmentCount.toString()
+                                }
+                            }
+                        )
+
+                        if (isCustomInst) {
+                            FinancIATextField(
+                                value = customInstText,
+                                onValueChange = {
+                                    customInstText = it.filter { ch -> ch.isDigit() }.take(3)
+                                    customInstText.toIntOrNull()?.coerceIn(1, 360)?.let { n -> installmentCount = n }
+                                },
+                                label = "Número de parcelas (1 a 360)",
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                            )
+                        }
+
+                        if (installmentCount > 1) {
+                            FinancIASegmentedFilter(
+                                options = InstallmentAmountMode.entries.map { it.label },
+                                selectedOption = instAmountMode.label,
+                                onOptionSelected = { chosen ->
+                                    instAmountMode = InstallmentAmountMode.entries.firstOrNull { it.label == chosen }
+                                        ?: InstallmentAmountMode.TOTAL_AMOUNT
+                                }
+                            )
+                            FinancIATextField(
+                                value = startInstText,
+                                onValueChange = { startInstText = it.filter { ch -> ch.isDigit() }.take(3) },
+                                label = "Começar da parcela nº (1 a $installmentCount)",
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                            )
+                            if (parsedEntered > 0.0) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                                ) {
+                                    Text(
+                                        text = "📅 ${plan.installmentsToCreate}x de ${formatMoney(plan.perInstallmentAmount)} (Total: ${formatMoney(plan.totalContractAmount)})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    FinancIATextField(
+                        value = itemNotes,
+                        onValueChange = { itemNotes = it },
+                        label = "Observações (opcional)",
+                        singleLine = false,
+                        maxLines = 2
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = itemTitle.isNotBlank() && parsedEntered > 0.0,
+                    onClick = {
+                        val finalAmount = if (!isFixedMode && installmentCount > 1) {
+                            plan.totalContractAmount
+                        } else {
+                            parsedEntered
+                        }
+                        onAddCreditCardItem(
+                            targetCard,
+                            itemTitle.trim(),
+                            finalAmount,
+                            itemCategory,
+                            itemDateTs,
+                            itemNotes.trim(),
+                            isFixedMode,
+                            if (isFixedMode) 1 else installmentCount,
+                            if (isFixedMode || installmentCount <= 1) 1 else plan.startInstallmentIndex
+                        )
+                        Toast.makeText(
+                            context,
+                            if (isFixedMode) "Assinatura adicionada ao ${targetCard.name}!"
+                            else "Compra lançada na fatura do ${targetCard.name}!",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        cardToAddItemDialog = null
+                    }
+                ) {
+                    Text("Salvar na Fatura")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { cardToAddItemDialog = null }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    // Modal: Ativar Salário / Receita Fixa Mensal (para projeção automática nos meses futuros)
+    if (showQuickSalaryDialog) {
+        var salaryTitle by remember { mutableStateOf("Salário") }
+        var salaryDigits by remember { mutableStateOf("") }
+        var salaryDayText by remember { mutableStateOf(payDay.coerceIn(1, 31).toString()) }
+        val salaryAccountOptions = remember(isCoupleMode, customAccounts) {
+            AccountScopeResolver.availableAccountsForMode(
+                isCoupleMode = isCoupleMode,
+                creditCards = emptyList(),
+                customAccounts = customAccounts
+            )
+        }
+        var salaryAccount by remember(salaryAccountOptions) {
+            mutableStateOf(
+                if (isCoupleMode) BankAccountOption.CONTA_CASAL.label
+                else salaryAccountOptions.firstOrNull() ?: BankAccountOption.NUBANK.label
+            )
+        }
+
+        AlertDialog(
+            onDismissRequest = { showQuickSalaryDialog = false },
+            title = { Text("Ativar Salário / Receita Fixa") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Cadastre seu salário ou renda fixa mensal uma vez: ele entrará automaticamente em $currentMonthLabel e em todos os meses seguintes para projetar seu saldo real!",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FinancIATextField(
+                        value = salaryTitle,
+                        onValueChange = { salaryTitle = it },
+                        label = "Descrição (ex: Salário, Adiantamento, Aluguel)"
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FinancIACurrencyField(
+                            valueDigits = salaryDigits,
+                            onValueDigitsChange = { salaryDigits = it },
+                            label = "Valor Mensal",
+                            modifier = Modifier.weight(1.3f)
+                        )
+                        FinancIATextField(
+                            value = salaryDayText,
+                            onValueChange = { salaryDayText = it.filter { ch -> ch.isDigit() }.take(2) },
+                            label = "Dia",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(0.7f)
+                        )
+                    }
+                    FinancIADropdownField(
+                        label = "Conta de Recebimento",
+                        selectedValue = salaryAccount,
+                        options = salaryAccountOptions,
+                        onOptionSelected = { salaryAccount = it }
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = salaryTitle.isNotBlank() && CurrencyInputFormatter.doubleFromDigits(salaryDigits) > 0.0,
+                    onClick = {
+                        val amt = CurrencyInputFormatter.doubleFromDigits(salaryDigits)
+                        val day = (salaryDayText.toIntOrNull() ?: payDay).coerceIn(1, 31)
+                        onAddRecurringIncomeQuick(salaryTitle.trim(), amt, day, salaryAccount)
+                        Toast.makeText(
+                            context,
+                            "Receita fixa mensal ativada! Já projetada nos próximos meses.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        showQuickSalaryDialog = false
+                    }
+                ) {
+                    Text("Ativar Receita Fixa")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showQuickSalaryDialog = false }) {
+                    Text("Cancelar")
                 }
             }
         )
@@ -1951,6 +2691,154 @@ fun DashboardScreen(
                                 }
                             }
                         }
+
+                        if (totalIncome <= 0.0) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Surface(
+                                onClick = { showQuickSalaryDialog = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color.White.copy(alpha = 0.16f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "💡 + Ativar Salário / Receita Fixa Mensal",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFA7F3D0),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.ChevronRight,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3c. Radar "Próximos Vencimentos (7 dias)" — Contas Fixas + Dívidas + Faturas de Cartão
+        if (upcomingDueRadar.items.isNotEmpty()) {
+            item {
+                val hasUrgent = upcomingDueRadar.overdueCount > 0 || upcomingDueRadar.dueTodayCount > 0
+                val accentColor = if (upcomingDueRadar.overdueCount > 0) ExpenseRed
+                else if (upcomingDueRadar.dueTodayCount > 0) WarningAmber
+                else MaterialTheme.colorScheme.primary
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (hasUrgent) "⏰ Vencimentos Próximos (7 dias)" else "📅 Próximos Vencimentos (7 dias)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accentColor
+                                )
+                                Text(
+                                    text = "Você vai precisar de ${formatMoney(upcomingDueRadar.totalAmount)} nos próximos dias",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = formatMoney(upcomingDueRadar.totalAmount),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = accentColor,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+
+                        upcomingDueRadar.items.take(4).forEach { dueItem ->
+                            val dotColor = when {
+                                dueItem.daysUntilDue < 0 -> ExpenseRed
+                                dueItem.daysUntilDue == 0 -> WarningAmber
+                                else -> MaterialTheme.colorScheme.primary
+                            }
+                            Surface(
+                                onClick = {
+                                    if (dueItem.sourceType == UpcomingDueSource.CREDIT_CARD) {
+                                        creditCards.firstOrNull { it.id == dueItem.cardId }?.let { cardToDetailDialog = it }
+                                    } else {
+                                        onOpenFixedAndDebts()
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(dotColor)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Column {
+                                            Text(
+                                                text = dueItem.title,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = UpcomingDueRadarCalculator.dueLabel(dueItem),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = dotColor
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = if (dueItem.amount > 0.0) formatMoney(dueItem.amount) else "Informar valor",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (dueItem.amount > 0.0) ExpenseRed else WarningAmber,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -2120,8 +3008,8 @@ fun DashboardScreen(
             }
         }
 
-        // 3.01 Calendário Financeiro Mensal de Vencimentos
-        if (dashboardVisibility.showCalendar) item {
+        // 3.01 Calendário Financeiro Mensal de Vencimentos (exibido dentro de Análises Avançadas)
+        if (isAdvancedAnalyticsExpanded && dashboardVisibility.showCalendar) item {
             val cal = remember(selectedMonth, selectedYear) {
                 Calendar.getInstance().apply {
                     set(Calendar.YEAR, selectedYear)
@@ -2412,15 +3300,24 @@ fun DashboardScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
-                                                text = "Fecha dia ${card.closingDay} • Vence dia ${card.dueDay}",
+                                                text = "Fecha ${card.closingDay} • Vence ${card.dueDay}",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = Color.White.copy(alpha = 0.75f)
+                                                color = Color.White.copy(alpha = 0.78f),
+                                                maxLines = 1
                                             )
-                                            TextButton(
-                                                onClick = { cardToPayDialog = card },
-                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                                            ) {
-                                                Text("Pagar Fatura", color = Color(0xFFA7F3D0), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                TextButton(
+                                                    onClick = { cardToAddItemDialog = card },
+                                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text("+ Lançar", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                                                }
+                                                TextButton(
+                                                    onClick = { cardToPayDialog = card },
+                                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text("Pagar", color = Color(0xFFA7F3D0), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                                                }
                                             }
                                         }
                                     }
@@ -2450,8 +3347,8 @@ fun DashboardScreen(
             }
         }
 
-        // 3.03 Caixinhas & Metas de Economia (Cofrinhos Inteligentes)
-        if (dashboardVisibility.showSavingsGoals && savingsGoals.isNotEmpty()) {
+        // 3.03 Caixinhas & Metas de Economia (exibido dentro de Análises Avançadas)
+        if (isAdvancedAnalyticsExpanded && dashboardVisibility.showSavingsGoals && savingsGoals.isNotEmpty()) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
@@ -2645,8 +3542,48 @@ fun DashboardScreen(
             }
         }
 
+        // Botão recolhível "Análises Avançadas & Extras" — deixa o Início limpo e focado no dia a dia
+        item {
+            Surface(
+                onClick = { isAdvancedAnalyticsExpanded = !isAdvancedAnalyticsExpanded },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isAdvancedAnalyticsExpanded) "📊 Ocultar Análises Avançadas" else "📊 Análises Avançadas & Metas",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Calendário, Projeção 3 Meses, Regra 50-30-20, 6 Meses, Caixinhas e Orçamento",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = if (isAdvancedAnalyticsExpanded) "▲" else "▼",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+
         // 3.2 Projeção de Saldo Futuro (Próximos 3 Meses: Fixas + Empréstimos + Parcelas)
-        if (dashboardVisibility.showFutureProjection && futureProjections.any { it.totalCommitted > 0 }) {
+        if (isAdvancedAnalyticsExpanded && dashboardVisibility.showFutureProjection && futureProjections.any { it.totalCommitted > 0 }) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -2725,7 +3662,7 @@ fun DashboardScreen(
         }
 
         // 3.3 Lista de Compras / Desejos Planejados (Wishlist)
-        if (dashboardVisibility.showWishlist && wishlist.isNotEmpty()) {
+        if (isAdvancedAnalyticsExpanded && dashboardVisibility.showWishlist && wishlist.isNotEmpty()) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -2805,7 +3742,7 @@ fun DashboardScreen(
         }
 
         // 5. Termômetro Fixas vs. Variáveis + Regra 50-30-20 Automatizada
-        if (dashboardVisibility.showRule503020) item {
+        if (isAdvancedAnalyticsExpanded && dashboardVisibility.showRule503020) item {
             val fixedRatioTarget = if (totalExpense > 0) (fixedAndDebtExpense / totalExpense).toFloat().coerceIn(0f, 1f) else 0.5f
             val animatedFixedRatio by animateFloatAsState(
                 targetValue = fixedRatioTarget,
@@ -2918,7 +3855,7 @@ fun DashboardScreen(
         }
 
         // 6. Gráfico de Barras Comparativo (Evolução dos Últimos 6 Meses)
-        if (dashboardVisibility.showSixMonthsChart && sixMonthsStats.any { it.income > 0 || it.totalExpense > 0 }) {
+        if (isAdvancedAnalyticsExpanded && dashboardVisibility.showSixMonthsChart && sixMonthsStats.any { it.income > 0 || it.totalExpense > 0 }) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -3024,7 +3961,7 @@ fun DashboardScreen(
         }
 
         // 7. Card de Fatura do Cartão de Crédito
-        if (creditCardTotal > 0.0) {
+        if (isAdvancedAnalyticsExpanded && creditCardTotal > 0.0) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -3084,7 +4021,7 @@ fun DashboardScreen(
         }
 
         // 8. Card de Meta de Orçamento Mensal + Score de Saúde Financeira IA
-        item {
+        if (isAdvancedAnalyticsExpanded) item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -3168,7 +4105,7 @@ fun DashboardScreen(
         }
 
         // 9. Card de Automação Zero-Toque (Leitura Automática de Notificações Bancárias)
-        item {
+        if (isAdvancedAnalyticsExpanded || !isNotificationAccessEnabled) item {
             Card(
                 onClick = {
                     if (!isNotificationAccessEnabled) {
@@ -3413,10 +4350,10 @@ fun DashboardScreen(
                             }
                         },
                         counts = mapOf(
-                            "Todos" to transactions.size,
-                            "Despesas" to transactions.count { !it.isIncome },
-                            "Receitas" to transactions.count { it.isIncome },
-                            "Dívidas" to transactions.count { it.isDebtNature }
+                            "Todos" to (nonCardTransactions.size + activeCardSummaries.size),
+                            "Despesas" to (nonCardTransactions.count { !it.isIncome } + activeCardSummaries.size),
+                            "Receitas" to nonCardTransactions.count { it.isIncome },
+                            "Dívidas" to nonCardTransactions.count { it.isDebtNature }
                         ),
                         optionColors = mapOf(
                             "Todos" to MaterialTheme.colorScheme.primary,
@@ -3490,7 +4427,7 @@ fun DashboardScreen(
             }
         }
 
-        if (filteredTransactions.isEmpty()) {
+        if (filteredTransactions.isEmpty() && filteredCardInvoices.isEmpty()) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -3510,7 +4447,7 @@ fun DashboardScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Use a aba 'Fixas/Dívidas' para cadastrar Água, Luz e Empréstimos, ou 'Lançar IA' para gastos do dia a dia.",
+                            text = "Use 'Meus Cartões' para lançar faturas e assinaturas, 'Fixas/Dívidas' para Água/Luz/Empréstimos, ou 'Lançar IA' para gastos do dia a dia.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -3518,6 +4455,25 @@ fun DashboardScreen(
                 }
             }
         } else {
+            // Faturas consolidadas dos cartões cadastrados (1 linha limpa por cartão no histórico do mês)
+            items(filteredCardInvoices, key = { "card_invoice_${it.card.id}" }) { summary ->
+                val matchedSearchItem = if (searchQuery.isNotBlank()) {
+                    summary.invoiceItems.firstOrNull {
+                        it.title.contains(searchQuery, ignoreCase = true) ||
+                            it.category.contains(searchQuery, ignoreCase = true)
+                    }
+                } else null
+
+                CreditCardInvoiceRowCard(
+                    summary = summary,
+                    formattedGrossAmount = formatMoney(summary.grossInvoiceTotal),
+                    formattedRemainingAmount = formatMoney(summary.remainingToPay),
+                    matchedSearchTitle = matchedSearchItem?.title,
+                    onOpenDetails = { cardToDetailDialog = summary.card },
+                    onPayInvoice = { cardToPayDialog = summary.card }
+                )
+            }
+
             items(filteredTransactions, key = { it.id }) { tx ->
                 val currentTx by rememberUpdatedState(tx)
                 val dismissState = rememberSwipeToDismissBoxState(
@@ -3822,6 +4778,175 @@ private fun TransactionRowCard(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreditCardInvoiceRowCard(
+    summary: CreditCardMonthlySummary,
+    formattedGrossAmount: String,
+    formattedRemainingAmount: String,
+    matchedSearchTitle: String?,
+    onOpenDetails: () -> Unit,
+    onPayInvoice: () -> Unit
+) {
+    val card = summary.card
+    val cardColor = Color(card.colorHex)
+    val fixedCount = summary.fixedItems.size
+    val varCount = summary.variableItems.size
+    val totalCount = summary.invoiceItems.size
+    val statusColor = if (summary.isFullyPaid) IncomeGreen else WarningAmber
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onOpenDetails() },
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, cardColor.copy(alpha = 0.35f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(cardColor.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CreditCard,
+                    contentDescription = "Fatura ${card.name}",
+                    tint = cardColor,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Fatura ${card.name}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (totalCount > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = cardColor.copy(alpha = 0.18f)
+                        ) {
+                            Text(
+                                text = "$totalCount ${if (totalCount == 1) "item" else "itens"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = cardColor,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                }
+
+                val breakdownLine = buildList {
+                    if (fixedCount > 0) add("$fixedCount fixa${if (fixedCount > 1) "s" else ""}")
+                    if (varCount > 0) add("$varCount compra${if (varCount > 1) "s" else ""}")
+                    add("Vence dia ${card.dueDay}")
+                }.joinToString(" • ")
+
+                Text(
+                    text = breakdownLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                if (!matchedSearchTitle.isNullOrBlank()) {
+                    Text(
+                        text = "🔍 Contém: $matchedSearchTitle",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        onClick = { if (!summary.isFullyPaid) onPayInvoice() else onOpenDetails() },
+                        shape = RoundedCornerShape(6.dp),
+                        color = statusColor.copy(alpha = 0.16f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (summary.isFullyPaid) Icons.Default.CheckCircle else Icons.Default.Schedule,
+                                contentDescription = if (summary.isFullyPaid) "Fatura paga" else "Fatura a pagar",
+                                tint = statusColor,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = when {
+                                    summary.isFullyPaid -> "Fatura Paga"
+                                    summary.paidAmount > 0.0 -> "Falta $formattedRemainingAmount"
+                                    else -> "A pagar"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = statusColor,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Toque p/ gerenciar",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        maxLines = 1
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = "- $formattedGrossAmount",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (summary.isFullyPaid) IncomeGreen else ExpenseRed,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Icon(
+                    imageVector = Icons.Default.ChevronRight,
+                    contentDescription = "Abrir itens da fatura",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }
