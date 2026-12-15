@@ -1,0 +1,8 @@
+{
+  "versionCode": 28,
+  "versionName": "2.0.12",
+  "title": "FinancIA v2.0.12 — Busca Global, Central de Assinaturas, Mês vs. Mês, Projetos #Tags, Anexo de Notas & Widget 2.0",
+  "notes": "• Busca Global em Todo o Histórico: pesquise qualquer lançamento, banco ou #tag em todos os meses e anos de uma vez, veja a soma total e pule direto para o mês do item\n• Central de Assinaturas & Impacto Anual: reúna todas as assinaturas e cobranças recorrentes em um único painel com custo mensal, peso em 12 meses e botão rápido para encerrar\n• Comparativo Mês vs. Mês Anterior: compare receitas, despesas, saldo e cada categoria contra o mês passado com variações em R$ e %\n• Tags de Projetos & Viagens (#Viagem, #Reforma, #Carro): marque gastos com #tags em Lançar IA ou na edição e acompanhe o custo total consolidado do projeto\n• Cofre de Notas Fiscais & Comprovantes: anexe fotos de notas/recibos direto no lançamento (offline no aparelho), com badge 'Nota' no extrato para visualizar e compartilhar\n• Widget 2.0 na Tela Inicial: agora mostra também o Orçamento Diário Seguro ('Livre hoje: R$ XX/dia') e o próximo vencimento direto na tela inicial do Android",
+  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.12/FinancIA.apk",
+  "sha256": "311fc866f87d2fa429eb7840223a0d3971f8ec56375b08df9ebf079ba3529f74"
+}
