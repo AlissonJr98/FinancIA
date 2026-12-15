@@ -1,8 +1,8 @@
 {
-  "versionCode": 29,
-  "versionName": "2.0.13",
-  "title": "FinancIA v2.0.13 — Blindagem Completa: R8, Validação SHA-256, Firebase App Check & Firestore Endurecido",
-  "notes": "• Blindagem contra engenharia reversa: APK de release agora compilado com ofuscação R8, remoção de recursos não usados (72% mais leve: 5,2 MB) e remoção automática de logs de depuração\n• Atualização OTA com validação criptográfica SHA-256 e HTTPS obrigatório: todas as atualizações validam a integridade do APK antes de liberar a instalação\n• Firebase App Check (Play Integrity): proteção nativa contra requisições fora do aplicativo oficial\n• Regras do Firestore endurecidas: proteção reforçada na entrada em Conta Conjunta, limites numéricos e validação estrita de parcelas\n• Segurança de rede e dados locais: bloqueio global de tráfego HTTP cleartext (network_security_config) e desativação de backup não criptografado (allowBackup=false)",
-  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.13/FinancIA.apk",
-  "sha256": "6f96806224c37c5ca3bed1d59cf224c000759d577d3f2e11cbff9d2570f4eb94"
+  "versionCode": 30,
+  "versionName": "2.0.14",
+  "title": "FinancIA v2.0.14 — Blindagem Completa R8, Validação SHA-256, Firebase App Check & Correção de Inicialização",
+  "notes": "• Correção de inicialização em builds ofuscados com R8 (preservação do WorkDatabase/Room e serializadores de notificações, validada em inicialização a frio sem crashes)\n• Blindagem contra engenharia reversa: APK de release compilado com ofuscação R8, remoção de recursos não usados (5,26 MB) e remoção automática de logs de depuração\n• Atualização OTA com validação criptográfica SHA-256 e HTTPS obrigatório\n• Firebase App Check (Play Integrity) e regras endurecidas do Firestore\n• Bloqueio global de tráfego HTTP cleartext e desativação de backup não criptografado",
+  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.14/FinancIA.apk",
+  "sha256": "806eb8c31f48a9959347028d87602bf8372cda4ddb9fa2295d1238ea43d11e86"
 }
