@@ -1,8 +1,8 @@
 {
-  "versionCode": 28,
-  "versionName": "2.0.12",
-  "title": "FinancIA v2.0.12 — Busca Global, Central de Assinaturas, Mês vs. Mês, Projetos #Tags, Anexo de Notas & Widget 2.0",
-  "notes": "• Busca Global em Todo o Histórico: pesquise qualquer lançamento, banco ou #tag em todos os meses e anos de uma vez, veja a soma total e pule direto para o mês do item\n• Central de Assinaturas & Impacto Anual: reúna todas as assinaturas e cobranças recorrentes em um único painel com custo mensal, peso em 12 meses e botão rápido para encerrar\n• Comparativo Mês vs. Mês Anterior: compare receitas, despesas, saldo e cada categoria contra o mês passado com variações em R$ e %\n• Tags de Projetos & Viagens (#Viagem, #Reforma, #Carro): marque gastos com #tags em Lançar IA ou na edição e acompanhe o custo total consolidado do projeto\n• Cofre de Notas Fiscais & Comprovantes: anexe fotos de notas/recibos direto no lançamento (offline no aparelho), com badge 'Nota' no extrato para visualizar e compartilhar\n• Widget 2.0 na Tela Inicial: agora mostra também o Orçamento Diário Seguro ('Livre hoje: R$ XX/dia') e o próximo vencimento direto na tela inicial do Android",
-  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.12/FinancIA.apk",
-  "sha256": "311fc866f87d2fa429eb7840223a0d3971f8ec56375b08df9ebf079ba3529f74"
+  "versionCode": 29,
+  "versionName": "2.0.13",
+  "title": "FinancIA v2.0.13 — Blindagem Completa: R8, Validação SHA-256, Firebase App Check & Firestore Endurecido",
+  "notes": "• Blindagem contra engenharia reversa: APK de release agora compilado com ofuscação R8, remoção de recursos não usados (72% mais leve: 5,2 MB) e remoção automática de logs de depuração\n• Atualização OTA com validação criptográfica SHA-256 e HTTPS obrigatório: todas as atualizações validam a integridade do APK antes de liberar a instalação\n• Firebase App Check (Play Integrity): proteção nativa contra requisições fora do aplicativo oficial\n• Regras do Firestore endurecidas: proteção reforçada na entrada em Conta Conjunta, limites numéricos e validação estrita de parcelas\n• Segurança de rede e dados locais: bloqueio global de tráfego HTTP cleartext (network_security_config) e desativação de backup não criptografado (allowBackup=false)",
+  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.13/FinancIA.apk",
+  "sha256": "6f96806224c37c5ca3bed1d59cf224c000759d577d3f2e11cbff9d2570f4eb94"
 }
