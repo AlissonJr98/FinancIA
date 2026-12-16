@@ -1,8 +1,8 @@
 {
-  "versionCode": 32,
-  "versionName": "2.0.16",
-  "title": "FinancIA v2.0.16 — Aceite Único Pós-Login (Primeiro Acesso) Salvo no Perfil",
-  "notes": "• Fluxo de login e cadastro mais rápido e limpo: entrada direta com Conta Google, E-mail/Senha ou Modo Convidado sem pop-ups antes de autenticar\n• Confirmação única de primeiro acesso pós-login: Termos de Uso, Política de Privacidade (LGPD), idade (18+) e preferência opcional de novidades exibidos somente uma única vez após o primeiro login\n• Aceite armazenado permanentemente no perfil da conta (Firestore + cache local por usuário), sem nunca solicitar novamente nos próximos acessos ou em novos aparelhos",
-  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.16/FinancIA.apk",
-  "sha256": "d0672d99daaab46adcda4dfd19594cb5ebb002672a506f384b76ff359dbd9a13"
+  "versionCode": 33,
+  "versionName": "2.0.17",
+  "title": "FinancIA v2.0.17 — Trava Inteligente contra Re-download de Atualizações",
+  "notes": "• Trava em três camadas no atualizador OTA: bloqueia automaticamente qualquer download ou reinstalação quando o aplicativo já estiver na versão atual (ou superior)\n• Comparação dupla por versionCode e versionName com limpeza automática de APKs antigos em cache\n• Novo diálogo de confirmação 'FinancIA já está atualizado!' sem botão de baixar a mesma versão novamente",
+  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.17/FinancIA.apk",
+  "sha256": "44a2a6fe054ba180babba835037ca71371746ca0691d8ba74749a58b54156c3e"
 }
