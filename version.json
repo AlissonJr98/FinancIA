@@ -1,8 +1,8 @@
 {
-  "versionCode": 31,
-  "versionName": "2.0.15",
-  "title": "FinancIA v2.0.15 — Adequação LGPD & CDC, Termos e Privacidade no App e Exclusão de Conta",
-  "notes": "• Adequação LGPD & CDC: aceite explícito (desmarcado por padrão) dos Termos de Uso, Política de Privacidade e confirmação de 18+ anos, com consentimento separado e opcional para novidades\n• Registro auditável de versão, data e hora do consentimento no perfil da conta\n• Central de Privacidade, Termos, Política de Reembolso (7 dias) e Lista de Operadores de Dados integrada na aba Perfil (suportefinancia@gmail.com)\n• Fluxo completo de exclusão permanente da conta e dos dados pessoais/anexos locais diretamente pelo aplicativo\n• Aviso informativo claro de caráter educacional e não consultivo no Consultor IA",
-  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.15/FinancIA.apk",
-  "sha256": "10b5ddf77a53e8bc2c97586c4a7f171228196ddc2da16191df963e0cb797aa77"
+  "versionCode": 32,
+  "versionName": "2.0.16",
+  "title": "FinancIA v2.0.16 — Aceite Único Pós-Login (Primeiro Acesso) Salvo no Perfil",
+  "notes": "• Fluxo de login e cadastro mais rápido e limpo: entrada direta com Conta Google, E-mail/Senha ou Modo Convidado sem pop-ups antes de autenticar\n• Confirmação única de primeiro acesso pós-login: Termos de Uso, Política de Privacidade (LGPD), idade (18+) e preferência opcional de novidades exibidos somente uma única vez após o primeiro login\n• Aceite armazenado permanentemente no perfil da conta (Firestore + cache local por usuário), sem nunca solicitar novamente nos próximos acessos ou em novos aparelhos",
+  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.16/FinancIA.apk",
+  "sha256": "d0672d99daaab46adcda4dfd19594cb5ebb002672a506f384b76ff359dbd9a13"
 }
