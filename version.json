@@ -1,8 +1,8 @@
 {
-  "versionCode": 33,
-  "versionName": "2.0.17",
-  "title": "FinancIA v2.0.17 — Trava Inteligente contra Re-download de Atualizações",
-  "notes": "• Trava em três camadas no atualizador OTA: bloqueia automaticamente qualquer download ou reinstalação quando o aplicativo já estiver na versão atual (ou superior)\n• Comparação dupla por versionCode e versionName com limpeza automática de APKs antigos em cache\n• Novo diálogo de confirmação 'FinancIA já está atualizado!' sem botão de baixar a mesma versão novamente",
-  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.0.17/FinancIA.apk",
-  "sha256": "44a2a6fe054ba180babba835037ca71371746ca0691d8ba74749a58b54156c3e"
+  "versionCode": 34,
+  "versionName": "2.1.0",
+  "title": "FinancIA v2.1.0 — Edição Cyberpunk Neon-HUD, Nova Organização Limpa, Scanner QR/NFC-e & 6 Novas Funções",
+  "notes": "• Novo visual Cyberpunk Neon-HUD com cantoneiras luminosas, paleta Ciano/Magenta/Matrix e interface unificada em todas as abas\n• Tela Início e Perfil reorganizadas em sub-abas limpas (Movimentos, Contas e Análises) eliminando excesso de rolagem\n• Rachar Conta: divide despesas e gera automaticamente a cobrança na aba 'A Receber'\n• Simulador 'Cabe no Meu Bolso?' de 12 meses com linha do tempo e indicação do melhor mês para comprar\n• Fechamento do Mês em 1 toque com Rank S/A/B/C e botão 'Guardar Sobra na Caixinha'\n• Caixinhas com rendimento em % do CDI e Termômetro de Reserva de Emergência (6 meses)\n• Scanner de câmera para QR Pix, Boleto (44/47/48 dígitos) e Cupom Fiscal NFC-e + botão 'Já Paguei' direto na notificação",
+  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.1.0/FinancIA.apk",
+  "sha256": "7361a50248d787b28c9bdd07f6fc159b5156ecf91a398f8916c56ec2a30b7e05"
 }
