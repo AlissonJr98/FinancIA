@@ -1,8 +1,8 @@
 {
-  "versionCode": 34,
-  "versionName": "2.1.0",
-  "title": "FinancIA v2.1.0 — Edição Cyberpunk Neon-HUD, Nova Organização Limpa, Scanner QR/NFC-e & 6 Novas Funções",
-  "notes": "• Novo visual Cyberpunk Neon-HUD com cantoneiras luminosas, paleta Ciano/Magenta/Matrix e interface unificada em todas as abas\n• Tela Início e Perfil reorganizadas em sub-abas limpas (Movimentos, Contas e Análises) eliminando excesso de rolagem\n• Rachar Conta: divide despesas e gera automaticamente a cobrança na aba 'A Receber'\n• Simulador 'Cabe no Meu Bolso?' de 12 meses com linha do tempo e indicação do melhor mês para comprar\n• Fechamento do Mês em 1 toque com Rank S/A/B/C e botão 'Guardar Sobra na Caixinha'\n• Caixinhas com rendimento em % do CDI e Termômetro de Reserva de Emergência (6 meses)\n• Scanner de câmera para QR Pix, Boleto (44/47/48 dígitos) e Cupom Fiscal NFC-e + botão 'Já Paguei' direto na notificação",
-  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.1.0/FinancIA.apk",
-  "sha256": "7361a50248d787b28c9bdd07f6fc159b5156ecf91a398f8916c56ec2a30b7e05"
+  "versionCode": 35,
+  "versionName": "2.1.1",
+  "title": "FinancIA v2.1.1 — Novo Fluxo Claro de Baixa/Adiantamento c/ Desconto de Dívidas & Consultor IA Gemini 4",
+  "notes": "• Dívidas & Parcelas: janela clara ao dar baixa perguntando se está adiantando parcelas e qual o valor pago com desconto (calcula economia na hora e abate parcelas futuras)\n• Proteção na Lixeira: alerta claro diferenciando 'Dar Baixa / Pagar' de 'Excluir Cadastro' tanto no Início quanto em Dívidas\n• Sincronia completa entre Início e Dívidas + opção 'Desmarcar Pago' para desfazer baixas por engano\n• Consultor IA & Lançar IA atualizados para os modelos Gemini 4 Hydrogen / Gemini 3.8 Flash + motor estratégico local de contingência",
+  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.1.1/FinancIA.apk",
+  "sha256": "d1b02da9ae82802aa1c8588898ea5bed0259834e10e974263ab5cc7394060075"
 }
