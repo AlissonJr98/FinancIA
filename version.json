@@ -1,8 +1,8 @@
 {
-  "versionCode": 35,
-  "versionName": "2.1.1",
-  "title": "FinancIA v2.1.1 — Novo Fluxo Claro de Baixa/Adiantamento c/ Desconto de Dívidas & Consultor IA Gemini 4",
-  "notes": "• Dívidas & Parcelas: janela clara ao dar baixa perguntando se está adiantando parcelas e qual o valor pago com desconto (calcula economia na hora e abate parcelas futuras)\n• Proteção na Lixeira: alerta claro diferenciando 'Dar Baixa / Pagar' de 'Excluir Cadastro' tanto no Início quanto em Dívidas\n• Sincronia completa entre Início e Dívidas + opção 'Desmarcar Pago' para desfazer baixas por engano\n• Consultor IA & Lançar IA atualizados para os modelos Gemini 4 Hydrogen / Gemini 3.8 Flash + motor estratégico local de contingência",
-  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.1.1/FinancIA.apk",
-  "sha256": "d1b02da9ae82802aa1c8588898ea5bed0259834e10e974263ab5cc7394060075"
+  "versionCode": 36,
+  "versionName": "2.2.0",
+  "title": "FinancIA v2.2.0 — Patrimônio Líquido, Pix vs. Caixinha CDI, Adiantamento no Cartão, 5º Dia Útil/13º & Auditoria",
+  "notes": "• Cartões & Créditos Digitais: adiante parcelas futuras com desconto direto na fatura e libere limite na hora\n• Patrimônio Líquido & Evolução Real: consolida Saldos Bancários + Caixinhas CDI + A Receber contra Cartões e Dívidas\n• Calculadora 'Pix à Vista vs. Parcelado na Caixinha CDI': compara desconto no Pix contra rendimento líquido do CDI (já descontando IR regressivo)\n• Consultor IA com Ações Completas por Conversa: dê baixa em contas fixas, guarde dinheiro em Caixinhas e registre cobranças em A Receber apenas conversando\n• Calendário Salarial Brasileiro: cálculo automático do 5º Dia Útil (c/ feriados nacionais FEBRABAN) e Plano Estratégico de 13º Salário\n• Auditoria de Vazamentos Invisíveis: detecta tarifas/IOF/anuidades, reajustes silenciosos em assinaturas e efeito formiguinha",
+  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.2.0/FinancIA.apk",
+  "sha256": "a890ee7c837a2d7140136f134b24e2115f60037bede94ec8ab0b480fe07d6ea8"
 }
