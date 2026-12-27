@@ -1,8 +1,8 @@
 {
-  "versionCode": 36,
-  "versionName": "2.2.0",
-  "title": "FinancIA v2.2.0 — Patrimônio Líquido, Pix vs. Caixinha CDI, Adiantamento no Cartão, 5º Dia Útil/13º & Auditoria",
-  "notes": "• Cartões & Créditos Digitais: adiante parcelas futuras com desconto direto na fatura e libere limite na hora\n• Patrimônio Líquido & Evolução Real: consolida Saldos Bancários + Caixinhas CDI + A Receber contra Cartões e Dívidas\n• Calculadora 'Pix à Vista vs. Parcelado na Caixinha CDI': compara desconto no Pix contra rendimento líquido do CDI (já descontando IR regressivo)\n• Consultor IA com Ações Completas por Conversa: dê baixa em contas fixas, guarde dinheiro em Caixinhas e registre cobranças em A Receber apenas conversando\n• Calendário Salarial Brasileiro: cálculo automático do 5º Dia Útil (c/ feriados nacionais FEBRABAN) e Plano Estratégico de 13º Salário\n• Auditoria de Vazamentos Invisíveis: detecta tarifas/IOF/anuidades, reajustes silenciosos em assinaturas e efeito formiguinha",
-  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.2.0/FinancIA.apk",
-  "sha256": "a890ee7c837a2d7140136f134b24e2115f60037bede94ec8ab0b480fe07d6ea8"
+  "versionCode": 37,
+  "versionName": "2.3.0",
+  "title": "FinancIA v2.3.0 — Super Pacote Power Suite (12 Novas Funções: IPVA/Anuais, Garantias, Viagem/Câmbio, IRPF, Recibo PDF, Veículo, Portabilidade & Barra Rápida)",
+  "notes": "• Planejador de Despesas Anuais Pesadas (IPVA, IPTU, Seguro, Matrícula) com cálculo mensal e comparador Cota Única vs. Parcelado no CDI\n• Cofre de Garantias & Notas Fiscais com contagem regressiva e alerta de vencimento\n• Modo Viagem / Evento Temporário com orçamento diário isolado e conversor automático de moeda estrangeira + IOF\n• Lixeira Temporária de 7 Dias para restaurar lançamentos/parcelas excluídas em 1 toque\n• Simulador de Portabilidade / Troca de Dívida Cara por Mais Barata em cada contrato\n• Botão Oficial na Barra Rápida do Android (Quick Settings Tile) + Mini Widget 1-Toque (Lançar IA e QR/Boleto)\n• Preço da Minha Hora ('Quantas horas de trabalho isso custa?') integrado ao Simulador\n• Gerador de Recibo Profissional em PDF com valor escrito por extenso em reais\n• Troco Virtual (Arredondamento de gastos) & Desafio Gamificado das 52 Semanas para Caixinhas\n• Pasta Anual de Gastos Dedutíveis no IRPF (Saúde, Educação, PGBL) com estimativa de restituição\n• Garagem: Álcool vs. Gasolina pelo seu km/L real + Controle Preventivo de Troca de Óleo\n• Modo Família / Mesada & Cartão Adicional com sub-limites individuais por @Pessoa",
+  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.3.0/FinancIA.apk",
+  "sha256": "1dbb08960c3d0b61105b492af1a8278a72d152cb8aca193f581c414e20e6cedd"
 }
