@@ -1,8 +1,8 @@
 {
-  "versionCode": 37,
-  "versionName": "2.3.0",
-  "title": "FinancIA v2.3.0 — Super Pacote Power Suite (12 Novas Funções: IPVA/Anuais, Garantias, Viagem/Câmbio, IRPF, Recibo PDF, Veículo, Portabilidade & Barra Rápida)",
-  "notes": "• Planejador de Despesas Anuais Pesadas (IPVA, IPTU, Seguro, Matrícula) com cálculo mensal e comparador Cota Única vs. Parcelado no CDI\n• Cofre de Garantias & Notas Fiscais com contagem regressiva e alerta de vencimento\n• Modo Viagem / Evento Temporário com orçamento diário isolado e conversor automático de moeda estrangeira + IOF\n• Lixeira Temporária de 7 Dias para restaurar lançamentos/parcelas excluídas em 1 toque\n• Simulador de Portabilidade / Troca de Dívida Cara por Mais Barata em cada contrato\n• Botão Oficial na Barra Rápida do Android (Quick Settings Tile) + Mini Widget 1-Toque (Lançar IA e QR/Boleto)\n• Preço da Minha Hora ('Quantas horas de trabalho isso custa?') integrado ao Simulador\n• Gerador de Recibo Profissional em PDF com valor escrito por extenso em reais\n• Troco Virtual (Arredondamento de gastos) & Desafio Gamificado das 52 Semanas para Caixinhas\n• Pasta Anual de Gastos Dedutíveis no IRPF (Saúde, Educação, PGBL) com estimativa de restituição\n• Garagem: Álcool vs. Gasolina pelo seu km/L real + Controle Preventivo de Troca de Óleo\n• Modo Família / Mesada & Cartão Adicional com sub-limites individuais por @Pessoa",
-  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.3.0/FinancIA.apk",
-  "sha256": "1dbb08960c3d0b61105b492af1a8278a72d152cb8aca193f581c414e20e6cedd"
+  "versionCode": 38,
+  "versionName": "2.3.1",
+  "title": "FinancIA v2.3.1 — Conta Conjunta Protegida por Senha, Presença ao Vivo & Sincronização Instantânea",
+  "notes": "• Sincronização em tempo real corrigida e blindada na Conta Conjunta: qualquer lançamento, despesa variável, conta fixa (água/luz), empréstimo, cartão/crédito digital, caixinha ou valor a receber aparece na hora em todos os celulares conectados\n• Proteção por Senha Criptografada (SHA-256 validada diretamente nas regras do Firebase): ninguém consegue entrar na sua sala mesmo sabendo o código sem a senha\n• Painel 'Quem está na sala' ao vivo mostrando nome, papel (Criador/Conectado), data/hora de entrada e contador de membros no topo do app\n• Alerta instantâneo na tela sempre que um novo participante entrar na sua Conta Conjunta + opção para o criador trocar a senha ou remover participantes",
+  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.3.1/FinancIA.apk",
+  "sha256": "9de87bf7fcf02901d3c9696bb3d078caf20e0ea4943a38ee39f67a92e264536a"
 }
