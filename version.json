@@ -1,8 +1,8 @@
 {
-  "versionCode": 38,
-  "versionName": "2.3.1",
-  "title": "FinancIA v2.3.1 — Conta Conjunta Protegida por Senha, Presença ao Vivo & Sincronização Instantânea",
-  "notes": "• Sincronização em tempo real corrigida e blindada na Conta Conjunta: qualquer lançamento, despesa variável, conta fixa (água/luz), empréstimo, cartão/crédito digital, caixinha ou valor a receber aparece na hora em todos os celulares conectados\n• Proteção por Senha Criptografada (SHA-256 validada diretamente nas regras do Firebase): ninguém consegue entrar na sua sala mesmo sabendo o código sem a senha\n• Painel 'Quem está na sala' ao vivo mostrando nome, papel (Criador/Conectado), data/hora de entrada e contador de membros no topo do app\n• Alerta instantâneo na tela sempre que um novo participante entrar na sua Conta Conjunta + opção para o criador trocar a senha ou remover participantes",
-  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.3.1/FinancIA.apk",
-  "sha256": "9de87bf7fcf02901d3c9696bb3d078caf20e0ea4943a38ee39f67a92e264536a"
+  "versionCode": 39,
+  "versionName": "2.3.2",
+  "title": "FinancIA v2.3.2 — Conexão por QR Code na Conta Conjunta, Sincronia ao Vivo, Auditoria & Botão Paguei",
+  "notes": "• Conexão por QR Code na Conta Conjunta: mostre o QR Code em um celular e escaneie com a câmera no outro para entrar na sala em 1 segundo sem digitar código nem senha\n• Correção definitiva do erro 'Senha incorreta' ao conectar por código/senha (proteção contra maiúscula automática do teclado, formatação automática do código da sala e validação direta no servidor)\n• Sincronização ao vivo instantânea entre aparelhos em todas as abas + trava atômica anti-duplicação ao cadastrar empréstimos e dívidas parceladas\n• Histórico de autoria completo: registra quem cadastrou, quem editou por último (com data/hora) e quem pagou cada lançamento, conta fixa ou dívida\n• Transferência completa entre contas (Conta Pessoal ↔ Conta Conjunta) para dívidas/empréstimos inteiros, contas fixas e parcelamentos\n• Novo botão rápido '✓ Paguei' em 1 toque no histórico de Início e em Dívidas & Parcelas, marcando como '✅ Pago' instantaneamente em ambos os celulares",
+  "apkUrl": "https://github.com/AlissonJr98/FinancIA/releases/download/v2.3.2/FinancIA.apk",
+  "sha256": "4255a38a807fb0d0ca3d629f66b07338aff21f2ecb4be4a3a53fb92276f27f2f"
 }
